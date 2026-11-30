@@ -1,0 +1,31 @@
+name: TLS certificate check
+
+# Fails when the live certificate expires within 14 days, so GitHub emails a
+# failure notice well before an outage (renewal normally happens at 30 days left).
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      HOST: pismonadar.com
+      MIN_DAYS: 14
+    steps:
+      - name: Check certificate expiry
+        run: |
+          set -euo pipefail
+          cert=$(echo | timeout 20 openssl s_client -connect "$HOST:443" -servername "$HOST" 2>/dev/null \
+            | openssl x509) || { echo "::error::Could not fetch the certificate from $HOST"; exit 1; }
+          end=$(echo "$cert" | openssl x509 -noout -enddate | cut -d= -f2)
+          days=$(( ( $(date -d "$end" +%s) - $(date +%s) ) / 86400 ))
+          echo "Certificate for $HOST expires $end ($days days left)"
+          if ! echo "$cert" | openssl x509 -noout -checkend $(( MIN_DAYS * 86400 )) >/dev/null; then
+            echo "::error::Certificate for $HOST expires in $days days (< $MIN_DAYS). Is the certbot-renew service running?"
+            exit 1
+          fi

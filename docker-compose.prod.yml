@@ -32,14 +32,27 @@ services:
 
   # No entrypoint/command override here on purpose -- this service exists only to be
   # invoked via `docker compose run --rm certbot <args>`, which keeps the image's own
-  # ENTRYPOINT (the certbot binary) and just replaces the arguments. Renewal runs via a
-  # cron job on the host (see the phase-1 PR description for the crontab line), not a
-  # persistent container -- an earlier entrypoint override for that broke one-off runs.
+  # ENTRYPOINT (the certbot binary) and just replaces the arguments. Automatic renewal
+  # lives in the separate certbot-renew service below, so one-off runs stay untouched.
   certbot:
     image: certbot/certbot:latest
     volumes:
       - certbot-www:/var/www/certbot
       - certbot-conf:/etc/letsencrypt
+
+  # Automatic renewal (the host cron job was never set up and the cert expired, see
+  # context/prod-bugs-findings.md). `certbot renew` only acts when the cert is within
+  # 30 days of expiry and reuses the settings stored at issuance (webroot challenge via
+  # the certbot-www volume that front serves on port 80). front's cert-reload.sh picks
+  # up the new cert and reloads nginx.
+  certbot-renew:
+    image: certbot/certbot:latest
+    entrypoint: /bin/sh
+    command: -c 'trap exit TERM; while :; do certbot renew --quiet; sleep 12h & wait $${!}; done'
+    volumes:
+      - certbot-www:/var/www/certbot
+      - certbot-conf:/etc/letsencrypt
+    restart: unless-stopped
 
 volumes:
   certbot-www:
