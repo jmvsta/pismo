@@ -17,6 +17,7 @@ interface QuestionnaireState {
   definition: QuestionnaireDefinition | null
   answers: QuestionnaireAnswers
   responseId: string | null
+  revision: number | null
   status: QuestionnaireStatus
   error: string | null
   load: (kind: QuestionnaireKind) => Promise<void>
@@ -34,6 +35,7 @@ export const useQuestionnaireStore = create<QuestionnaireState>((set, get) => ({
   definition: null,
   answers: {},
   responseId: null,
+  revision: null,
   status: 'idle',
   error: null,
 
@@ -57,6 +59,7 @@ export const useQuestionnaireStore = create<QuestionnaireState>((set, get) => ({
           ? (JSON.parse(existingResponse.answers) as QuestionnaireAnswers)
           : {},
         responseId: existingResponse?.id ?? null,
+        revision: existingResponse?.revision ?? null,
         status: 'ready',
       })
     } catch (error) {
@@ -69,13 +72,14 @@ export const useQuestionnaireStore = create<QuestionnaireState>((set, get) => ({
   },
 
   save: async () => {
-    const { version, answers } = get()
+    const { version, answers, revision } = get()
     if (!version) return
     const response = await questionnaireService.saveQuestionnaireResponse({
       questionnaireVersionId: version.id,
       answers: JSON.stringify(answers),
+      expectedRevision: revision,
     })
-    set({ responseId: response.id })
+    set({ responseId: response.id, revision: response.revision })
   },
 
   submit: async () => {
