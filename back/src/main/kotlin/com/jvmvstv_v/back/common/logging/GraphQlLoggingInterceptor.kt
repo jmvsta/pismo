@@ -17,10 +17,6 @@ import reactor.core.publisher.Mono
 
 private val CLIENT_ERROR_TYPES = setOf(ErrorType.BAD_REQUEST, ErrorType.UNAUTHORIZED, ErrorType.FORBIDDEN, ErrorType.NOT_FOUND)
 
-// One line per GraphQL operation: what was asked, by whom, how it ended and how long it took.
-// Mutations are INFO (they are the audit trail); queries are DEBUG because the app polls some of
-// them. Variables are never logged -- they carry passwords, tokens and base64 images.
-// Registered first so it also sees the rejections made by AuthorizationInterceptor.
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
 class GraphQlLoggingInterceptor : WebGraphQlInterceptor {

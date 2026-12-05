@@ -36,15 +36,6 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-/**
- * LetterService against a real PostgreSQL (Testcontainers, Flyway-migrated) with real Spring
- * transactions; the test methods are deliberately NOT @Transactional, so every statement commits
- * or rolls back as in production. Failures are injected in the database with test-only triggers.
- * "Without a transaction" scenarios use a hand-built LetterServiceImpl: no Spring proxy, so its
- * @Transactional annotations do nothing and each statement autocommits.
- *
- * The websocket registry is a Mockito spy, so the tests can see exactly when a push happens.
- */
 @SpringBootTest(
     properties = [
         "app.cors.allowed-origins=http://localhost",
@@ -110,8 +101,6 @@ class LetterServiceTransactionTest {
             assertThat(countLettersFrom(sender)).isZero()
         }
 
-        // The status UPDATE autocommits before the event INSERT fails: the recipient gets a letter
-        // that looks sent, with no status history and no notification.
         @Test
         fun `without a transaction the same failure leaves a sent letter with no history or notification`() {
             loginAs(sender)
@@ -184,7 +173,6 @@ class LetterServiceTransactionTest {
     @Nested
     inner class Races {
 
-        /** A confirms and keeps its transaction open; B confirms the same letter and must lose. */
         @Test
         fun `two concurrent delivery confirmations deliver once and notify once`() {
             loginAs(sender)
@@ -202,7 +190,6 @@ class LetterServiceTransactionTest {
             assertThat(countNotifications(sender, "LETTER_DELIVERED")).isEqualTo(1)
         }
 
-        /** The recipient confirms while the sender cancels: the delivered letter must survive. */
         @Test
         fun `cancel racing a delivery confirmation does not delete the delivered letter`() {
             loginAs(sender)
@@ -375,10 +362,6 @@ class LetterServiceTransactionTest {
 
     private fun feedback(letterId: UUID) = SubmitLetterFeedbackInput(letterId, 5, 5, "Lovely", null, null)
 
-    /**
-     * Runs [first] inside a transaction that stays open until [second] is blocked on the
-     * first one's row lock, then commits it. Returns each side's failure (null = succeeded).
-     */
     private fun runOverlapping(first: () -> Any?, second: () -> Any?): Pair<Throwable?, Throwable?> {
         val firstDone = CountDownLatch(1)
         val releaseFirst = CountDownLatch(1)

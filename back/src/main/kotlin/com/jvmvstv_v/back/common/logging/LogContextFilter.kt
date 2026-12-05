@@ -13,9 +13,6 @@ import java.util.UUID
 
 private val SAFE_REQUEST_ID = Regex("^[A-Za-z0-9._-]{1,64}$")
 
-// Runs before Spring Security so every log line of a request -- including the bearer-token
-// lookup -- carries the same requestId. The id is also returned in the X-Request-Id response
-// header, so a failing request seen in the browser can be matched to its server-side log lines.
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
 class LogContextFilter : OncePerRequestFilter() {

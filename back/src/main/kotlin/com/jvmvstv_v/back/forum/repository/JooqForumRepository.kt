@@ -207,9 +207,6 @@ class JooqForumRepository(
         return imageIds
     }
 
-    // Hard delete. Photo rows point at images (not the other way round), so the images are
-    // deleted explicitly first -- that also removes the photo rows via image_id's cascade.
-    // Deleting the post then cascades to its replies, reply photos and all thanks.
     override fun deletePost(id: UUID) {
         dsl.execute(
             """
@@ -226,11 +223,6 @@ class JooqForumRepository(
         dsl.deleteFrom(POSTS).where(P_ID.eq(id)).execute()
     }
 
-    // Hard delete of the reply and everything under it. Live children are refused by the
-    // service, but replies soft-deleted before deletes became hard can still hang below and
-    // are removed by the parent_reply_id cascade, so their images are collected too.
-    // Only the call that actually deletes the row decrements reply_count: a concurrent second
-    // delete waits on the first one's row lock and then matches nothing.
     override fun deleteReply(id: UUID) {
         dsl.execute(
             """

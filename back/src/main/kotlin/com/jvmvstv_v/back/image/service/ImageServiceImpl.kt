@@ -24,8 +24,7 @@ class ImageServiceImpl(private val imageRepository: ImageRepository) : ImageServ
         if (data.size > MAX_IMAGE_BYTES) {
             throw AuthException("Image is too large (max ${MAX_IMAGE_BYTES / (1024 * 1024)}MB)")
         }
-        // The declared type is just a string from the client; the bytes decide. Stored (and later
-        // served as Content-Type) with the detected type, so a .png renamed to .jpg still works.
+
         val detectedType = detectImageType(data)
             ?: throw AuthException("Only JPEG, PNG, GIF and WebP images are allowed")
         val image = imageRepository.insert(ownerType, ownerId, detectedType, data)

@@ -18,9 +18,6 @@ class NotificationServiceImpl(
 ) : NotificationService {
     private val logger = LoggerFactory.getLogger(NotificationServiceImpl::class.java)
 
-    // The row is written in the caller's transaction, but the websocket push waits until that
-    // transaction commits: pushing earlier would announce a notification that a rollback then
-    // erases, or reach a client that refetches before the row is visible.
     override fun notify(userId: UUID, type: NotificationType, title: String, body: String?, subjectId: UUID?) {
         val notification = notificationRepository.insert(userId, type, title, body, subjectId)
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
@@ -34,7 +31,6 @@ class NotificationServiceImpl(
     }
 
     private fun push(userId: UUID, notification: Notification) {
-        // The data is already committed; a failed push must not turn the request into an error.
         try {
             val delivered = notificationSocketRegistry.send(userId, notification)
             logger.info("Notification {} pushed to {} open connection(s) of user {}", notification.id, delivered, userId)

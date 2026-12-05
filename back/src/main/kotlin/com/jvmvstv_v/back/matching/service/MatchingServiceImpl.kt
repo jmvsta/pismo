@@ -12,9 +12,11 @@ import com.jvmvstv_v.back.matching.repository.MatchingRepository
 import com.jvmvstv_v.back.notification.model.NotificationType
 import com.jvmvstv_v.back.notification.service.NotificationService
 import com.jvmvstv_v.back.user.model.UserRole
+import com.jvmvstv_v.back.user.model.UserStatus
 import com.jvmvstv_v.back.user.repository.UserRepository
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
 import java.util.UUID
 
 private const val DEFAULT_SUGGESTED_PROFILES_LIMIT = 20
@@ -27,18 +29,25 @@ class MatchingServiceImpl(
 ) : MatchingService {
     private val logger = LoggerFactory.getLogger(MatchingServiceImpl::class.java)
 
+    @Transactional(readOnly = true)
     override fun myMatches(limit: Int?): List<UserMatch> =
         matchingRepository.findMatchesForUser(CurrentUser.id, limit)
 
+    @Transactional(readOnly = true)
     override fun penPalRequests(status: PenPalRequestStatus?): List<PenPalRequest> =
         matchingRepository.findRequestsForUser(CurrentUser.id, status)
 
+    @Transactional(readOnly = true)
     override fun myConnections(): List<PenPalConnection> =
         matchingRepository.findConnectionsForUser(CurrentUser.id)
 
+    @Transactional
     override fun sendPenPalRequest(addresseeId: UUID, message: String?): PenPalRequest {
         val requesterId = CurrentUser.id
         if (addresseeId == requesterId) throw AuthException("You can't send a pen pal request to yourself")
+        val addressee = userRepository.findById(addresseeId) ?: throw AuthException("User not found")
+        if (addressee.status != UserStatus.ACTIVE) throw AuthException("This user can't receive pen pal requests")
+        matchingRepository.lockPair(requesterId, addresseeId)
         if (matchingRepository.isConnected(requesterId, addresseeId)) {
             throw AuthException("You're already pen pals with this person")
         }
@@ -66,15 +75,18 @@ class MatchingServiceImpl(
         return request
     }
 
+    @Transactional
     override fun respondToPenPalRequest(id: UUID, accept: Boolean): PenPalRequest {
         val request = matchingRepository.findRequestById(id) ?: error("Pen pal request $id not found")
         if (request.addressee.id != CurrentUser.id) {
             throw AuthException("Only the addressee can respond to this request")
         }
-        if (request.status != PenPalRequestStatus.PENDING) {
-            throw AuthException("This request is no longer pending")
+        matchingRepository.lockPair(request.requester.id, request.addressee.id)
+        if (accept && matchingRepository.isConnected(request.requester.id, request.addressee.id)) {
+            throw AuthException("You're already pen pals with this person")
         }
         val updated = matchingRepository.respondToRequest(id, accept)
+            ?: throw AuthException("This request is no longer pending")
         logger.info(
             "Pen pal request {} {} by user {} (requester {})",
             id, if (accept) "accepted, connection created" else "declined", CurrentUser.id, request.requester.id,
@@ -96,10 +108,8 @@ class MatchingServiceImpl(
         if (request.requester.id != CurrentUser.id) {
             throw AuthException("Only the requester can cancel this request")
         }
-        if (request.status != PenPalRequestStatus.PENDING) {
-            throw AuthException("This request is no longer pending")
-        }
         val cancelled = matchingRepository.cancelRequest(id)
+            ?: throw AuthException("This request is no longer pending")
         logger.info("Pen pal request {} cancelled by its requester {}", id, CurrentUser.id)
         return cancelled
     }
@@ -109,14 +119,13 @@ class MatchingServiceImpl(
         if (connection.userA.id != CurrentUser.id && connection.userB.id != CurrentUser.id) {
             throw AuthException("Only a member of this connection can end it")
         }
-        if (connection.endedAt != null) {
-            throw AuthException("This connection has already ended")
-        }
-        val ended = matchingRepository.endConnection(id)
+        val ended = matchingRepository.endConnection(id, CurrentUser.id)
+            ?: throw AuthException("This connection has already ended")
         logger.info("Connection {} between users {} and {} ended by user {}", id, connection.userA.id, connection.userB.id, CurrentUser.id)
         return ended
     }
 
+    @Transactional(readOnly = true)
     override fun suggestedProfiles(search: String?, limit: Int?, offset: Int?): List<SuggestedProfile> =
         matchingRepository.findSuggestedProfiles(
             CurrentUser.id,
@@ -125,6 +134,7 @@ class MatchingServiceImpl(
             offset ?: 0,
         )
 
+    @Transactional(readOnly = true)
     override fun hiddenProfiles(limit: Int?, offset: Int?): List<SuggestedProfile> =
         matchingRepository.findHiddenProfiles(
             CurrentUser.id,
@@ -133,27 +143,33 @@ class MatchingServiceImpl(
         )
 
     override fun hideProfile(userId: UUID) {
+        if (userId == CurrentUser.id) throw AuthException("You can't hide your own profile")
+        userRepository.findById(userId) ?: throw AuthException("User not found")
         matchingRepository.hideProfile(CurrentUser.id, userId)
         logger.info("User {} hid the profile of user {}", CurrentUser.id, userId)
     }
 
+    @Transactional(readOnly = true)
     override fun pendingIncomingRequestCount(): Int = matchingRepository.countPendingIncomingRequests(CurrentUser.id)
 
+    @Transactional
     override fun requestLetterFromModerators(): Boolean {
         val requesterId = CurrentUser.id
+        val requester = userRepository.findById(requesterId) ?: error("User $requesterId not found")
         val moderators = userRepository.findAll()
-            .filter { it.role == UserRole.MODERATOR && it.id != requesterId }
+            .filter { it.role == UserRole.MODERATOR && it.status == UserStatus.ACTIVE && it.id != requesterId }
         if (moderators.isEmpty()) {
-            logger.warn("User {} asked for a letter but no user has the MODERATOR role; nothing was sent", requesterId)
+            logger.warn("User {} asked for a letter but no active user has the MODERATOR role; nothing was sent", requesterId)
         }
-        val pendingWithRequester = matchingRepository.findRequestsForUser(requesterId, PenPalRequestStatus.PENDING)
         var reached = 0
         moderators.forEach { moderator ->
+            matchingRepository.lockPair(requesterId, moderator.id)
             if (matchingRepository.isConnected(requesterId, moderator.id)) {
                 logger.debug("User {} is already connected to moderator {}; skipping", requesterId, moderator.id)
                 return@forEach
             }
-            val existingPending = pendingWithRequester.find {
+            // read after taking the lock, so a concurrent call's request is visible
+            val existingPending = matchingRepository.findRequestsForUser(requesterId, PenPalRequestStatus.PENDING).find {
                 (it.requester.id == requesterId && it.addressee.id == moderator.id) ||
                     (it.requester.id == moderator.id && it.addressee.id == requesterId)
             }
@@ -165,11 +181,12 @@ class MatchingServiceImpl(
                     PenPalRequestSource.MODERATOR_LETTER_REQUEST,
                 )
             matchingRepository.respondToRequest(request.id, true)
+                ?: error("Pen pal request ${request.id} stopped being pending while its pair was locked")
             notificationService.notify(
                 moderator.id,
                 NotificationType.PEN_PAL_REQUEST,
                 "Someone wants a letter",
-                "${request.requester.nickname} asked to be sent a letter",
+                "${requester.nickname} asked to be sent a letter",
                 subjectId = requesterId,
             )
             reached++

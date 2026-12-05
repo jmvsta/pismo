@@ -35,24 +35,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-/**
- * Runs ForumService against a real PostgreSQL (Testcontainers, Flyway-migrated) with real
- * Spring transactions -- the test methods themselves are deliberately NOT @Transactional, so
- * every statement commits (or rolls back) exactly as it would in production.
- *
- * Failures are injected either inside the database, with a test-only trigger that raises on
- * one of the later writes of the use case (counter update, photo insert, title update...), or
- * through invalid input that is only validated halfway through (a bad photo after a good one).
- * Each scenario is run twice:
- *  - through the Spring bean (proxied, @Transactional)       -> everything rolls back
- *  - through a hand-built ForumServiceImpl (no proxy, so no transaction, each statement
- *    autocommits -- what the code did before the fix)        -> partial writes stay behind
- */
 @SpringBootTest(
     properties = [
         "app.cors.allowed-origins=http://localhost",
         "app.stripe.api-key=sk_test_stub",
-        // SecurityConfig.oauth2LoginFilterChain needs a ClientRegistrationRepository; never contacted here.
         "spring.security.oauth2.client.registration.google.client-id=test-client-id",
         "spring.security.oauth2.client.registration.google.client-secret=test-client-secret",
     ],
@@ -65,9 +51,7 @@ class ForumServiceTransactionTest {
         @ServiceConnection
         @JvmStatic
         val postgres = PostgreSQLContainer("postgres:14.24-alpine3.23")
-
-        private const val LETTER_EXPERIENCES_TOPIC = 1 // seeded by V013
-        // PNG signature + a few bytes: enough for ImageService's magic-byte check.
+        private const val LETTER_EXPERIENCES_TOPIC = 1
         private val PNG_BASE64 = Base64.getEncoder().encodeToString(
             byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3),
         )
@@ -79,7 +63,6 @@ class ForumServiceTransactionTest {
     @Autowired lateinit var dsl: DSLContext
     @Autowired lateinit var transactionManager: PlatformTransactionManager
 
-    /** Same code as the bean, but not a Spring proxy: @Transactional has no effect on it. */
     private val nonTransactionalService: ForumService by lazy { ForumServiceImpl(forumRepository, imageService) }
 
     private lateinit var author: UUID
@@ -195,7 +178,7 @@ class ForumServiceTransactionTest {
             loginAs(reader)
             val parent = forumService.createReply(plainReply())
             val child = forumService.createReply(replyWithPhotos(1).copy(parentReplyId = parent.id))
-            // what the old soft delete left behind
+
             dsl.execute("update forum_replies set deleted_at = now() where id = ?", child.id)
             dsl.execute("update forum_posts set reply_count = reply_count - 1 where id = ?", postId)
 
@@ -234,14 +217,6 @@ class ForumServiceTransactionTest {
             assertThat(replyCount(postId)).isEqualTo(1) // out of sync
         }
 
-        /**
-         * Two real, overlapping transactions delete the same reply:
-         *  A deletes it and holds its transaction open;
-         *  B passes the "reply exists" check (A is uncommitted, so B still sees the reply),
-         *    then blocks on the row lock A holds on the reply;
-         *  A commits; B's DELETE re-checks the row, finds it gone, deletes nothing and must not
-         *    decrement. Without the RETURNING guard B would decrement again.
-         */
         @Test
         fun `concurrent deletes of the same reply decrement reply_count only once`() {
             loginAs(reader)
@@ -289,7 +264,6 @@ class ForumServiceTransactionTest {
         private lateinit var reply: ForumReply
         private lateinit var nestedReply: ForumReply
 
-        /** A post with a photo, a reply with a photo, a nested reply with a photo, and thanks on both levels. */
         private fun createThread() {
             loginAs(author)
             post = forumService.createPost(postInput(validPhotos = 1))
@@ -448,7 +422,6 @@ class ForumServiceTransactionTest {
     @Nested
     inner class UpdatePost {
 
-        /** Edit = remove the existing photo + add a new one that turns out to be invalid + new title. */
         private fun brokenEdit(photoId: UUID) = UpdateForumPostInput(
             title = "Edited title",
             body = null,
@@ -630,7 +603,6 @@ class ForumServiceTransactionTest {
 
     private val injectedTriggers = mutableListOf<Pair<String, String>>() // trigger name to table
 
-    /** Makes every [event] (e.g. "insert", "update of title") on [table] raise inside the database. */
     private fun failOn(table: String, event: String) {
         dsl.execute(
             """

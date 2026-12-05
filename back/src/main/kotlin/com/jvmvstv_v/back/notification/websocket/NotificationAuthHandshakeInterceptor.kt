@@ -11,10 +11,6 @@ import org.springframework.web.socket.server.HandshakeInterceptor
 
 const val NOTIFICATION_SESSION_USER_ID = "userId"
 
-// The bearer token travels as a query parameter (?token=...) because browser WebSocket clients
-// can't set an Authorization header on the handshake request the way a fetch/XHR call can.
-// A rejected/missing/expired token fails the handshake outright (returns false) rather than
-// accepting the connection and closing it later.
 @Component
 class NotificationAuthHandshakeInterceptor(private val userRepository: UserRepository) : HandshakeInterceptor {
     private val logger = LoggerFactory.getLogger(NotificationAuthHandshakeInterceptor::class.java)

@@ -186,9 +186,6 @@ class AboutServiceImpl(
         return aboutRepository.updateGalleryInterval(id, slideIntervalSeconds)
     }
 
-    // Pasting into the same canvas nudges the copy so it doesn't sit exactly on top of the original;
-    // into another canvas it keeps the original's position. Images are duplicated, not shared,
-    // so deleting the copy (or the original) never takes the other one's photos with it.
     override fun copyBlock(blockId: UUID, canvasId: UUID): AboutPage {
         CurrentUser.requireModerator()
         val page = aboutRepository.find()

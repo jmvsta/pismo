@@ -12,7 +12,6 @@ import org.junit.jupiter.params.provider.MethodSource
 import java.util.Base64
 import java.util.UUID
 
-/** Plain unit test: no Spring context, no database. */
 class ImageServiceImplTest {
 
     private class InMemoryImageRepository : ImageRepository {

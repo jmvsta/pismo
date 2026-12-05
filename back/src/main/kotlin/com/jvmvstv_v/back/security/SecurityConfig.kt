@@ -39,20 +39,6 @@ class SecurityConfig(
     @Bean
     fun passwordEncoder(): PasswordEncoder = BCryptPasswordEncoder()
 
-    // Google's login is a real browser navigation that round-trips through Google and back
-    // (not fetch/XHR), so it needs the session Spring's OAuth2 client uses to hold the
-    // authorization request/state between those two hops -- unlike everything else in this
-    // app, which is stateless bearer-token auth. Scoped narrowly and given priority (@Order 1)
-    // so it doesn't affect the stateless chain below. Only registered where a google client
-    // registration actually exists (application-prod.yaml); local dev keeps using
-    // password register/login.
-    //
-    // oauthLoginSuccessHandler is a @Bean *method* parameter, not a constructor dependency of
-    // this class -- it transitively needs UserServiceImpl -> PasswordEncoder, and PasswordEncoder
-    // is a @Bean defined right here in SecurityConfig. Injecting it via the constructor would
-    // make SecurityConfig depend on a bean that can't be created until SecurityConfig already
-    // exists. Spring resolves @Bean method parameters lazily when the method runs, which breaks
-    // that cycle without changing anything else.
     @Bean
     @Order(1)
     @Profile("!local")
@@ -89,11 +75,6 @@ class SecurityConfig(
         return http.build()
     }
 
-    // Auth here is a Bearer token over the Authorization header, never an ambient cookie,
-    // so there is no session for CSRF to protect. GraphQL multiplexes public ops
-    // (login/register) and protected ones over one endpoint, which the HTTP layer can't
-    // tell apart -- that's AuthorizationInterceptor's job, at the GraphQL field level.
-    // This chain just has to get every request that far unmolested.
     @Bean
     @Order(2)
     @Profile("!local")

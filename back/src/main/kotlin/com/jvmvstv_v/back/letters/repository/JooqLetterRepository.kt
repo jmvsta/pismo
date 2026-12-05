@@ -124,8 +124,6 @@ class JooqLetterRepository(
         val step = dsl.update(LETTERS).set(L_STATUS, status.name).set(L_UPDATED_AT, now)
         if (status == LetterStatus.SENT) step.set(L_SENT_AT, now)
         if (status == LetterStatus.DELIVERED) step.set(L_DELIVERED_AT, now)
-        // A concurrent writer holding the row makes this wait; Postgres then re-checks the status
-        // against the committed row, so the loser matches 0 rows instead of applying twice.
         val changed = step.where(L_ID.eq(id)).and(L_STATUS.`in`(from.map { it.name })).execute()
         if (changed == 0) return null
         dsl.insertInto(EVENTS)

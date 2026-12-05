@@ -66,9 +66,6 @@ class UserServiceImpl(
         return updated
     }
 
-    // Transactional so a failure past this point (e.g. the verification email failing to
-    // send) rolls back the insert too -- otherwise a failed send leaves an orphaned account
-    // that permanently occupies its email/nickname without ever being able to verify.
     @Transactional
     override fun register(input: RegisterInput): User {
         validateRegistration(input)
@@ -100,11 +97,6 @@ class UserServiceImpl(
         return user.copy(authToken = issueToken(user.id))
     }
 
-    // Three cases: this Google account has signed in before (linked already), this email
-    // already has a password account (link Google to it), or neither (create a fresh user).
-    // Either way the caller gets back the same shape register()/login() return -- a bearer
-    // token, not a Google token. Rules acceptance is implicit here: there's no separate
-    // "accept the rules" step in the OAuth flow the way there is on the register form.
     override fun loginWithOauth(
         provider: OauthProvider,
         providerUserId: String,
