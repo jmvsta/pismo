@@ -3,6 +3,8 @@ package com.jvmvstv_v.back.forum.service
 import com.jvmvstv_v.back.common.AuthenticatedPrincipal
 import com.jvmvstv_v.back.forum.model.CreateForumPostInput
 import com.jvmvstv_v.back.forum.model.CreateForumReplyInput
+import com.jvmvstv_v.back.forum.model.ForumPost
+import com.jvmvstv_v.back.forum.model.ForumReply
 import com.jvmvstv_v.back.forum.model.NewForumPostPhotoInput
 import com.jvmvstv_v.back.forum.model.NewForumReplyPhotoInput
 import com.jvmvstv_v.back.forum.model.UpdateForumPostInput
@@ -169,26 +171,63 @@ class ForumServiceTransactionTest {
     inner class DeleteReply {
 
         @Test
-        fun `failing reply_count update rolls back the soft delete`() {
+        fun `deleting a reply removes it with its photos, their images and its thanks`() {
             loginAs(reader)
-            val replyId = forumService.createReply(plainReply()).id
+            val reply = forumService.createReply(replyWithPhotos(2))
+            loginAs(author)
+            forumService.thankReply(reply.id)
+            loginAs(reader)
+
+            forumService.deleteReply(reply.id)
+
+            assertThat(replyExists(reply.id)).isFalse()
+            assertThat(replyPhotoIds(reply.id)).isEmpty()
+            reply.photos.forEach { assertThat(imageExists(it.imageId)).isFalse() }
+            assertThat(hasThankedReply(reply.id, author)).isFalse()
+            assertThat(replyCount(postId)).isZero()
+        }
+
+        @Test
+        fun `deleting a reply also removes replies soft-deleted under it before deletes became hard`() {
+            loginAs(reader)
+            val parent = forumService.createReply(plainReply())
+            val child = forumService.createReply(replyWithPhotos(1).copy(parentReplyId = parent.id))
+            // what the old soft delete left behind
+            dsl.execute("update forum_replies set deleted_at = now() where id = ?", child.id)
+            dsl.execute("update forum_posts set reply_count = reply_count - 1 where id = ?", postId)
+
+            forumService.deleteReply(parent.id)
+
+            assertThat(replyExists(parent.id)).isFalse()
+            assertThat(replyExists(child.id)).isFalse()
+            assertThat(imageExists(child.photos.single().imageId)).isFalse()
+            assertThat(replyCount(postId)).isZero()
+        }
+
+        @Test
+        fun `failing reply_count update rolls back the delete, including the erased images`() {
+            loginAs(reader)
+            val reply = forumService.createReply(replyWithPhotos(1))
             failOnUpdateOf("reply_count")
 
-            assertThrows<Exception> { forumService.deleteReply(replyId) }
+            assertThrows<Exception> { forumService.deleteReply(reply.id) }
 
-            assertThat(isReplyDeleted(replyId)).isFalse()
+            assertThat(replyExists(reply.id)).isTrue()
+            assertThat(replyPhotoIds(reply.id)).hasSize(1)
+            assertThat(imageExists(reply.photos.single().imageId)).isTrue()
             assertThat(replyCount(postId)).isEqualTo(1)
         }
 
         @Test
         fun `without a transaction the same failure deletes the reply but keeps counting it`() {
             loginAs(reader)
-            val replyId = forumService.createReply(plainReply()).id
+            val reply = forumService.createReply(replyWithPhotos(1))
             failOnUpdateOf("reply_count")
 
-            assertThrows<Exception> { nonTransactionalService.deleteReply(replyId) }
+            assertThrows<Exception> { nonTransactionalService.deleteReply(reply.id) }
 
-            assertThat(isReplyDeleted(replyId)).isTrue()
+            assertThat(replyExists(reply.id)).isFalse()
+            assertThat(imageExists(reply.photos.single().imageId)).isFalse()
             assertThat(replyCount(postId)).isEqualTo(1) // out of sync
         }
 
@@ -197,8 +236,8 @@ class ForumServiceTransactionTest {
          *  A deletes it and holds its transaction open;
          *  B passes the "reply exists" check (A is uncommitted, so B still sees the reply),
          *    then blocks on the row lock A holds on the reply;
-         *  A commits; B's UPDATE re-checks `deleted_at IS NULL`, matches nothing, and must not
-         *    decrement. Before the fix B decremented again, so the count dropped by two.
+         *  A commits; B's DELETE re-checks the row, finds it gone, deletes nothing and must not
+         *    decrement. Without the RETURNING guard B would decrement again.
          */
         @Test
         fun `concurrent deletes of the same reply decrement reply_count only once`() {
@@ -235,8 +274,88 @@ class ForumServiceTransactionTest {
                 pool.shutdownNow()
             }
 
-            assertThat(isReplyDeleted(replyId)).isTrue()
+            assertThat(replyExists(replyId)).isFalse()
             assertThat(replyCount(postId)).isEqualTo(1)
+        }
+    }
+
+    @Nested
+    inner class DeletePost {
+
+        private lateinit var post: ForumPost
+        private lateinit var reply: ForumReply
+        private lateinit var nestedReply: ForumReply
+
+        /** A post with a photo, a reply with a photo, a nested reply with a photo, and thanks on both levels. */
+        private fun createThread() {
+            loginAs(author)
+            post = forumService.createPost(postInput(validPhotos = 1))
+            loginAs(reader)
+            reply = forumService.createReply(replyWithPhotos(1).copy(postId = post.id))
+            nestedReply = forumService.createReply(replyWithPhotos(1).copy(postId = post.id, parentReplyId = reply.id))
+            forumService.thankPost(post.id)
+            loginAs(author)
+            forumService.thankReply(reply.id)
+        }
+
+        private fun allImageIds() =
+            post.photos.map { it.imageId } + reply.photos.map { it.imageId } + nestedReply.photos.map { it.imageId }
+
+        @Test
+        fun `moderator deleting a post removes the whole thread with all photos, images and thanks`() {
+            createThread()
+            val moderator = createUser(UserRole.MODERATOR)
+            loginAs(moderator, UserRole.MODERATOR)
+
+            forumService.deletePost(post.id)
+
+            assertThat(postExists(post.id)).isFalse()
+            assertThat(postPhotoIds(post.id)).isEmpty()
+            assertThat(countReplies(post.id)).isZero()
+            assertThat(replyPhotoIds(reply.id)).isEmpty()
+            assertThat(replyPhotoIds(nestedReply.id)).isEmpty()
+            allImageIds().forEach { assertThat(imageExists(it)).isFalse() }
+            assertThat(hasThanked(post.id, reader)).isFalse()
+            assertThat(hasThankedReply(reply.id, author)).isFalse()
+        }
+
+        @Test
+        fun `deleting one post leaves other posts and their images alone`() {
+            createThread()
+            loginAs(author)
+            val other = forumService.createPost(postInput(validPhotos = 1))
+
+            forumService.deletePost(post.id)
+
+            assertThat(postExists(other.id)).isTrue()
+            assertThat(imageExists(other.photos.single().imageId)).isTrue()
+        }
+
+        @Test
+        fun `failing post delete rolls back the erased images`() {
+            createThread()
+            failOn("forum_posts", "delete")
+            loginAs(author)
+
+            assertThrows<Exception> { forumService.deletePost(post.id) }
+
+            assertThat(postExists(post.id)).isTrue()
+            assertThat(postPhotoIds(post.id)).hasSize(1)
+            assertThat(replyPhotoIds(nestedReply.id)).hasSize(1)
+            allImageIds().forEach { assertThat(imageExists(it)).isTrue() }
+        }
+
+        @Test
+        fun `without a transaction the same failure leaves the post up with all its photos gone`() {
+            createThread()
+            failOn("forum_posts", "delete")
+            loginAs(author)
+
+            assertThrows<Exception> { nonTransactionalService.deletePost(post.id) }
+
+            assertThat(postExists(post.id)).isTrue()
+            assertThat(postPhotoIds(post.id)).isEmpty()
+            allImageIds().forEach { assertThat(imageExists(it)).isFalse() }
         }
     }
 
@@ -558,8 +677,11 @@ class ForumServiceTransactionTest {
     private fun countReplyImages(): Int =
         (dsl.fetchValue("select count(*) from images where owner_type = 'FORUM_REPLY_PHOTO'") as Number).toInt()
 
-    private fun isReplyDeleted(replyId: UUID): Boolean =
-        dsl.fetchValue("select deleted_at is not null from forum_replies where id = ?", replyId) as Boolean
+    private fun replyExists(replyId: UUID): Boolean =
+        dsl.fetchValue("select exists(select 1 from forum_replies where id = ?)", replyId) as Boolean
+
+    private fun postExists(postId: UUID): Boolean =
+        dsl.fetchValue("select exists(select 1 from forum_posts where id = ?)", postId) as Boolean
 
     private fun countImages(ownerType: String): Int =
         (dsl.fetchValue("select count(*) from images where owner_type = ?", ownerType) as Number).toInt()

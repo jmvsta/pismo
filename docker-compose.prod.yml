@@ -54,6 +54,48 @@ services:
       - certbot-conf:/etc/letsencrypt
     restart: unless-stopped
 
+  # Logical DB backups: pg_dump every 12h into ./backups on the host (~/pismo/backups on
+  # the VPS), keeping 7 days. Contabo's Auto Backup snapshots the whole disk, so it also
+  # carries these dumps -- which, unlike the live Postgres data dir, are always consistent.
+  # Same image as postgres so pg_dump matches the server version. A dump is written to
+  # .part first and renamed only on success, so a failed run never looks like a backup.
+  # Files are 0600 (umask 077): they hold user data.
+  db-backup:
+    image: postgres:14.24-alpine3.23
+    entrypoint: /bin/sh
+    command:
+      - -c
+      - |
+        trap exit TERM
+        umask 077
+        while :; do
+          rm -f /backups/*.part
+          f=/backups/pismo-$$(date -u +%Y%m%dT%H%M%SZ).dump
+          if pg_dump -Fc -f "$$f.part"; then
+            mv "$$f.part" "$$f"
+            ln -sfn "$$(basename "$$f")" /backups/latest.dump
+            echo "backup ok: $$f ($$(du -h "$$f" | cut -f1))"
+          else
+            rm -f "$$f.part"
+            echo "backup FAILED" >&2
+          fi
+          find /backups -name 'pismo-*.dump' -mtime +7 -delete
+          sleep 12h & wait $${!}
+        done
+    environment:
+      PGHOST: postgres
+      PGDATABASE: ${DB_NAME:-pismo}
+      PGUSER: ${DB_USERNAME}
+      PGPASSWORD: ${DB_PASSWORD}
+    volumes:
+      - ./backups:/backups
+    networks:
+      - pismo
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   certbot-www:
   certbot-conf:
