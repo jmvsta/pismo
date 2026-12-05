@@ -191,6 +191,26 @@ class ForumServiceTransactionTest {
         }
 
         @Test
+        fun `deleting a reply with live replies removes the whole subtree and its images`() {
+            loginAs(reader)
+            val sibling = forumService.createReply(plainReply())
+            val parent = forumService.createReply(plainReply())
+            val child = forumService.createReply(replyWithPhotos(1).copy(parentReplyId = parent.id))
+            loginAs(author)
+            val grandchild = forumService.createReply(replyWithPhotos(1).copy(parentReplyId = child.id))
+            assertThat(replyCount(postId)).isEqualTo(4)
+            loginAs(reader)
+
+            forumService.deleteReply(parent.id)
+
+            listOf(parent, child, grandchild).forEach { assertThat(replyExists(it.id)).isFalse() }
+            assertThat(imageExists(child.photos.single().imageId)).isFalse()
+            assertThat(imageExists(grandchild.photos.single().imageId)).isFalse()
+            assertThat(replyExists(sibling.id)).isTrue()
+            assertThat(replyCount(postId)).isEqualTo(1)
+        }
+
+        @Test
         fun `failing reply_count update rolls back the delete, including the erased images`() {
             loginAs(reader)
             val reply = forumService.createReply(replyWithPhotos(1))

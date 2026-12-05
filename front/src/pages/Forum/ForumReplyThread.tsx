@@ -64,9 +64,14 @@ function ForumReplyThread({
   }
 
   const handleReplyDelete = async () => {
-    if (!window.confirm('Delete this reply?')) return
-    await forumService.deleteForumReply(reply.id)
-    onReplyDeleted(reply.id)
+    const message = children.length > 0 ? 'Delete this reply and all replies to it?' : 'Delete this reply?'
+    if (!window.confirm(message)) return
+    try {
+      await forumService.deleteForumReply(reply.id)
+      onReplyDeleted(reply.id)
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'Could not delete the reply')
+    }
   }
 
   return (

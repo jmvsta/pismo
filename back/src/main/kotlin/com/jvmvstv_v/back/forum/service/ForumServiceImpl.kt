@@ -122,9 +122,6 @@ class ForumServiceImpl(
         if (reply.author.id != CurrentUser.id && !CurrentUser.canModerate) {
             throw AuthException("You can only delete your own reply")
         }
-        if (forumRepository.hasReplyChildren(id)) {
-            throw AuthException("Cannot delete a reply that still has replies")
-        }
         forumRepository.deleteReply(id)
         logger.info("User {} deleted forum reply {} (author {})", CurrentUser.id, id, reply.author.id)
     }
