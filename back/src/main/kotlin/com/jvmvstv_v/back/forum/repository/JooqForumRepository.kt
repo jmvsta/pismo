@@ -208,19 +208,46 @@ class JooqForumRepository(
     }
 
     override fun deletePost(id: UUID) {
-        dsl.update(POSTS).set(P_DELETED_AT, OffsetDateTime.now()).where(P_ID.eq(id)).execute()
+        dsl.execute(
+            """
+            delete from images where id in (
+                select image_id from forum_post_photos where post_id = ?
+                union all
+                select rp.image_id from forum_reply_photos rp
+                join forum_replies r on r.id = rp.reply_id
+                where r.post_id = ?
+            )
+            """.trimIndent(),
+            id, id,
+        )
+        dsl.deleteFrom(POSTS).where(P_ID.eq(id)).execute()
     }
 
     override fun deleteReply(id: UUID) {
-        val postId = dsl.select(RP_POST_ID).from(REPLIES).where(RP_ID.eq(id)).fetchOne(RP_POST_ID)
-        dsl.update(REPLIES).set(RP_DELETED_AT, OffsetDateTime.now()).where(RP_ID.eq(id)).execute()
+        dsl.execute(
+            """
+            with recursive thread(id) as (
+                select id from forum_replies where id = ?
+                union all
+                select r.id from forum_replies r join thread t on r.parent_reply_id = t.id
+            )
+            delete from images where id in (
+                select image_id from forum_reply_photos where reply_id in (select id from thread)
+            )
+            """.trimIndent(),
+            id,
+        )
+        val postId = dsl.deleteFrom(REPLIES)
+            .where(RP_ID.eq(id))
+            .returningResult(RP_POST_ID)
+            .fetchOne(RP_POST_ID)
         if (postId != null) {
-            dsl.update(POSTS).set(P_REPLY_COUNT, P_REPLY_COUNT.minus(1)).where(P_ID.eq(postId)).execute()
+            dsl.update(POSTS)
+                .set(P_REPLY_COUNT, dsl.selectCount().from(REPLIES).where(RP_POST_ID.eq(postId)).and(RP_DELETED_AT.isNull).asField<Int>())
+                .where(P_ID.eq(postId))
+                .execute()
         }
     }
-
-    override fun hasReplyChildren(replyId: UUID): Boolean =
-        dsl.fetchExists(dsl.selectOne().from(REPLIES).where(RP_PARENT_ID.eq(replyId)).and(RP_DELETED_AT.isNull))
 
     override fun thankPost(postId: UUID, userId: UUID): ForumPost {
         val inserted = dsl.insertInto(POST_THANKS)

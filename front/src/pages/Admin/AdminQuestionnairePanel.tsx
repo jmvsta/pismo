@@ -24,6 +24,7 @@ function AdminQuestionnairePanel() {
   const [status, setStatus] = useState<PanelStatus>('idle')
   const [error, setError] = useState<string | null>(null)
   const [editing, setEditing] = useState<QuestionnaireDefinition | null>(null)
+  const [baseVersion, setBaseVersion] = useState(0)
   const [saving, setSaving] = useState(false)
 
   const loadVersions = (k: QuestionnaireKind) => {
@@ -38,6 +39,11 @@ function AdminQuestionnairePanel() {
         setError(err instanceof Error ? err.message : 'Failed to load questionnaire versions.')
         setStatus('error')
       })
+  }
+
+  const startEditing = (definition: QuestionnaireDefinition) => {
+    setBaseVersion(versions.reduce((latest, version) => Math.max(latest, version.version), 0))
+    setEditing(definition)
   }
 
   const handleKindChange = (k: QuestionnaireKind) => {
@@ -152,7 +158,7 @@ function AdminQuestionnairePanel() {
     setSaving(true)
     setError(null)
     try {
-      await questionnaireService.saveQuestionnaireTemplate({ kind, definition: JSON.stringify(editing) })
+      await questionnaireService.saveQuestionnaireTemplate({ kind, definition: JSON.stringify(editing), baseVersion })
       setEditing(null)
       loadVersions(kind)
     } catch (err) {
@@ -173,7 +179,7 @@ function AdminQuestionnairePanel() {
             </label>
           ))}
         </div>
-        <button type="button" className="btn btn-secondary" onClick={() => setEditing(emptyDefinition())}>
+        <button type="button" className="btn btn-secondary" onClick={() => startEditing(emptyDefinition())}>
           + New template
         </button>
       </div>
@@ -209,7 +215,7 @@ function AdminQuestionnairePanel() {
                     <button
                       type="button"
                       className="btn btn-secondary"
-                      onClick={() => setEditing(JSON.parse(version.definition) as QuestionnaireDefinition)}
+                      onClick={() => startEditing(JSON.parse(version.definition) as QuestionnaireDefinition)}
                     >
                       Edit
                     </button>

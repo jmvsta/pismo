@@ -22,10 +22,6 @@ private val PUBLIC_FIELDS = setOf(
 
 private val ALLOWED_WHILE_UNVERIFIED = setOf("confirmEmail", "resendVerificationCode", "logout", "me")
 
-// Matching and profile-viewing are closed to unverified accounts unconditionally --
-// unlike the broader app.email-verification.enforced gate below (which is off in local
-// dev, since there's no real mail server), being visible/discoverable to other members
-// isn't something a dev-convenience toggle should ever open up.
 private val RESTRICTED_WHILE_UNVERIFIED = setOf(
     "myMatches", "penPalRequests", "myConnections", "suggestedProfiles", "hiddenProfiles",
     "pendingIncomingRequestCount", "sendPenPalRequest", "respondToPenPalRequest",

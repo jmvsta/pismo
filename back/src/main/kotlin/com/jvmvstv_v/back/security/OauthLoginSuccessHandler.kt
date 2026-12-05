@@ -9,9 +9,6 @@ import org.springframework.security.oauth2.core.oidc.user.OidcUser
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler
 import org.springframework.stereotype.Component
 
-// Runs once Google has confirmed the user's identity. From here on this is just another
-// path to the same place register()/login() land: find-or-create the local user, issue our
-// own bearer token, hand it to the frontend. The frontend never sees a Google token.
 @Component
 class OauthLoginSuccessHandler(
     private val userService: UserService,

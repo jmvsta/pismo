@@ -10,9 +10,6 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
 
-// Sessions are grouped by user id (not connection id) so a notification reaches every tab/
-// device a user has open at once; a session is dropped the moment a send to it fails rather
-// than waiting for afterConnectionClosed, since a half-dead socket can otherwise linger.
 @Component
 class NotificationSocketRegistry(private val objectMapper: ObjectMapper) {
     private val logger = LoggerFactory.getLogger(NotificationSocketRegistry::class.java)

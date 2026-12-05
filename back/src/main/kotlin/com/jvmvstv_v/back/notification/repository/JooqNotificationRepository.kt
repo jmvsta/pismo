@@ -46,13 +46,19 @@ class JooqNotificationRepository(private val dsl: DSLContext) : NotificationRepo
         return filtered.orderBy(CREATED_AT.desc()).fetch { toNotification(it) }
     }
 
-    override fun markRead(id: UUID, userId: UUID): Notification {
+    override fun markRead(id: UUID, userId: UUID): Notification? {
         dsl.update(NOTIFICATIONS)
             .set(READ_AT, OffsetDateTime.now())
             .where(ID.eq(id)).and(USER_ID.eq(userId)).and(READ_AT.isNull)
             .execute()
-        return findById(id) ?: error("Notification $id not found")
+        return findOwnedById(id, userId)
     }
+
+    private fun findOwnedById(id: UUID, userId: UUID): Notification? =
+        dsl.select(ID, TYPE, TITLE, BODY, SUBJECT_ID, READ_AT, CREATED_AT)
+            .from(NOTIFICATIONS)
+            .where(ID.eq(id)).and(USER_ID.eq(userId))
+            .fetchOne { toNotification(it) }
 
     override fun countUnread(userId: UUID): Int =
         dsl.selectCount().from(NOTIFICATIONS)

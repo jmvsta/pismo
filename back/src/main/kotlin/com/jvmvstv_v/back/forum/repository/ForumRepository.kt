@@ -28,7 +28,6 @@ interface ForumRepository {
     fun removeReplyPhotos(replyId: UUID, photoIds: List<UUID>): List<UUID>
     fun deletePost(id: UUID)
     fun deleteReply(id: UUID)
-    fun hasReplyChildren(replyId: UUID): Boolean
     fun thankPost(postId: UUID, userId: UUID): ForumPost
     fun thankReply(replyId: UUID, userId: UUID): ForumReply
     fun setTopicActive(topicId: Int, active: Boolean): ForumTopic

@@ -38,13 +38,16 @@ class JooqUserRepository(private val dsl: DSLContext) : UserRepository {
     private val CREATED_AT = DSL.field("created_at", SQLDataType.TIMESTAMPWITHTIMEZONE)
     private val UPDATED_AT = DSL.field("updated_at", SQLDataType.TIMESTAMPWITHTIMEZONE)
     private val DELETED_AT = DSL.field("deleted_at", SQLDataType.TIMESTAMPWITHTIMEZONE)
-    private val AUTH_TOKEN = DSL.field("auth_token", SQLDataType.VARCHAR)
-    private val AUTH_TOKEN_EXPIRES_AT = DSL.field("auth_token_expires_at", SQLDataType.TIMESTAMPWITHTIMEZONE)
     private val EMAIL_VERIFICATION_CODE = DSL.field("email_verification_code", SQLDataType.VARCHAR)
     private val EMAIL_VERIFICATION_CODE_EXPIRES_AT =
         DSL.field("email_verification_code_expires_at", SQLDataType.TIMESTAMPWITHTIMEZONE)
 
     private val OAUTH_ACCOUNTS = DSL.table("user_oauth_accounts")
+    private val SESSIONS = DSL.table("user_sessions")
+    private val S_TOKEN = DSL.field("token", SQLDataType.VARCHAR)
+    private val S_USER_ID = DSL.field("user_id", SQLDataType.UUID)
+    private val S_EXPIRES_AT = DSL.field("expires_at", SQLDataType.TIMESTAMPWITHTIMEZONE)
+    private val VERIFICATION_ATTEMPTS = DSL.field("email_verification_attempts", SQLDataType.INTEGER)
     private val OAUTH_ID = DSL.field("id", SQLDataType.UUID)
     private val OAUTH_USER_ID = DSL.field("user_id", SQLDataType.UUID)
     private val OAUTH_PROVIDER = DSL.field("provider", SQLDataType.VARCHAR)
@@ -68,6 +71,9 @@ class JooqUserRepository(private val dsl: DSLContext) : UserRepository {
         step.where(ID.eq(id)).execute()
         return findById(id) ?: error("User $id not found")
     }
+
+    override fun findAvatarImageIdForUpdate(userId: UUID): UUID? =
+        dsl.select(AVATAR_IMAGE_ID).from(USERS).where(ID.eq(userId)).forUpdate().fetchOne(AVATAR_IMAGE_ID)
 
     override fun setAvatarImage(userId: UUID, imageId: UUID): User {
         dsl.update(USERS)
@@ -112,27 +118,27 @@ class JooqUserRepository(private val dsl: DSLContext) : UserRepository {
             .and(DELETED_AT.isNull)
             .fetchOne { UserCredentials(id = it[ID]!!, passwordHash = it[PASSWORD_HASH]) }
 
-    override fun setAuthToken(userId: UUID, token: String, expiresAt: OffsetDateTime) {
-        dsl.update(USERS)
-            .set(AUTH_TOKEN, token)
-            .set(AUTH_TOKEN_EXPIRES_AT, expiresAt)
-            .where(ID.eq(userId))
+    override fun addSession(userId: UUID, token: String, expiresAt: OffsetDateTime) {
+        dsl.deleteFrom(SESSIONS)
+            .where(S_USER_ID.eq(userId)).and(S_EXPIRES_AT.le(OffsetDateTime.now()))
+            .execute()
+        dsl.insertInto(SESSIONS)
+            .columns(S_TOKEN, S_USER_ID, S_EXPIRES_AT)
+            .values(token, userId, expiresAt)
             .execute()
     }
 
-    override fun clearAuthToken(userId: UUID) {
-        dsl.update(USERS)
-            .set(AUTH_TOKEN, null as String?)
-            .set(AUTH_TOKEN_EXPIRES_AT, null as OffsetDateTime?)
-            .where(ID.eq(userId))
-            .execute()
+    override fun deleteSession(token: String) {
+        dsl.deleteFrom(SESSIONS).where(S_TOKEN.eq(token)).execute()
     }
 
     override fun findActiveUserByToken(token: String): AuthenticatedPrincipal? =
         dsl.select(ID, EMAIL, ROLE, EMAIL_VERIFIED_AT)
             .from(USERS)
-            .where(AUTH_TOKEN.eq(token))
-            .and(AUTH_TOKEN_EXPIRES_AT.gt(OffsetDateTime.now()))
+            .where(ID.`in`(
+                dsl.select(S_USER_ID).from(SESSIONS)
+                    .where(S_TOKEN.eq(token)).and(S_EXPIRES_AT.gt(OffsetDateTime.now())),
+            ))
             .and(DELETED_AT.isNull)
             .and(STATUS.eq(UserStatus.ACTIVE.name))
             .fetchOne {
@@ -141,6 +147,7 @@ class JooqUserRepository(private val dsl: DSLContext) : UserRepository {
                     email = it[EMAIL]!!,
                     role = UserRole.valueOf(it[ROLE]!!),
                     emailVerified = it[EMAIL_VERIFIED_AT] != null,
+                    token = token,
                 )
             }
 
@@ -148,6 +155,7 @@ class JooqUserRepository(private val dsl: DSLContext) : UserRepository {
             dsl.update(USERS)
                 .set(EMAIL_VERIFICATION_CODE, code)
                 .set(EMAIL_VERIFICATION_CODE_EXPIRES_AT, expiresAt)
+                .set(VERIFICATION_ATTEMPTS, 0)
                 .where(ID.eq(userId))
                 .execute()
         }
@@ -167,9 +175,23 @@ class JooqUserRepository(private val dsl: DSLContext) : UserRepository {
                 .set(EMAIL_VERIFIED_AT, OffsetDateTime.now())
                 .set(EMAIL_VERIFICATION_CODE, null as String?)
                 .set(EMAIL_VERIFICATION_CODE_EXPIRES_AT, null as OffsetDateTime?)
+                .set(VERIFICATION_ATTEMPTS, 0)
                 .where(ID.eq(userId))
                 .execute()
         }
+
+    override fun consumeEmailVerificationAttempt(userId: UUID, maxAttempts: Int): EmailVerificationAttempt? =
+        dsl.update(USERS)
+            .set(VERIFICATION_ATTEMPTS, VERIFICATION_ATTEMPTS.plus(1))
+            .where(ID.eq(userId))
+            .and(EMAIL_VERIFICATION_CODE.isNotNull)
+            .and(VERIFICATION_ATTEMPTS.lt(maxAttempts))
+            .returningResult(EMAIL_VERIFICATION_CODE, EMAIL_VERIFICATION_CODE_EXPIRES_AT, VERIFICATION_ATTEMPTS)
+            .fetchOne { EmailVerificationAttempt(it.value1()!!, it.value2()!!, it.value3()!!) }
+
+    override fun lockEmail(email: String) {
+        dsl.fetch("select pg_advisory_xact_lock(hashtextextended(?, 0))", "user-email:" + email.lowercase())
+    }
 
     override fun findAll(): List<User> =
         dsl.select(ID, NICKNAME, EMAIL, DATE_OF_BIRTH, AVATAR_IMAGE_ID, BIO, CITY, COUNTRY_CODE, ROLE, STATUS,

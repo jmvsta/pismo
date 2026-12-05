@@ -20,6 +20,7 @@ data class UserQuestionnaireResponse(
     val questionnaireVersion: QuestionnaireVersion,
     val answers: String,
     val submittedAt: String?,
+    val revision: Int,
     val createdAt: String,
     val updatedAt: String,
 )
@@ -27,9 +28,11 @@ data class UserQuestionnaireResponse(
 data class SaveQuestionnaireResponseInput(
     val questionnaireVersionId: Int,
     val answers: String,
+    val expectedRevision: Int? = null,
 )
 
 data class SaveQuestionnaireTemplateInput(
     val kind: QuestionnaireKind,
     val definition: String,
+    val baseVersion: Int,
 )

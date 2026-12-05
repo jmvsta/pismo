@@ -14,7 +14,7 @@ import type {
 import { pickTranslation } from '../../services/about/index.ts'
 import { imageUrl } from '../../services/imageUrl.ts'
 import { renderRichText } from '../../lib/richText.tsx'
-import { prepareImageForUpload } from '../../lib/prepareImage.ts'
+import { IMAGE_ACCEPT, prepareImageForUpload } from '../../lib/prepareImage.ts'
 import RichTextLinkPrompt from '../../components/RichTextLinkPrompt/RichTextLinkPrompt.tsx'
 import EmojiPicker from '../../components/EmojiPicker/EmojiPicker.tsx'
 import GallerySlideshow from './GallerySlideshow.tsx'
@@ -63,7 +63,6 @@ const DEFAULT_GALLERY_LAYOUT = { x: 25, y: 10, width: 50, height: 50 }
 const DEFAULT_SLIDE_INTERVAL = 4
 const MIN_SLIDE_INTERVAL = 1
 const MAX_SLIDE_INTERVAL = 120
-const IMAGE_ACCEPT = 'image/png, image/jpeg, image/webp, image/gif'
 // Blocks stack at their layer number (1, 2, 3...). These sit above any realistic layer: the
 // canvas height handle stays grabbable, and a block being text/link-edited, plus the
 // selected block's toolbar/handle overlay, stay usable without changing any block's stacking.
@@ -626,7 +625,7 @@ function AboutCanvas({
           <input
             ref={backgroundFileInputRef}
             type="file"
-            accept="image/png, image/jpeg, image/webp, image/gif"
+            accept={IMAGE_ACCEPT}
             onChange={handleBackgroundChosen}
             hidden
           />

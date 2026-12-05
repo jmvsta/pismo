@@ -12,9 +12,6 @@ import com.stripe.param.SubscriptionUpdateParams
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 
-// Every Stripe call is logged with Stripe's own ids (never emails or card data). A failure is
-// logged with Stripe's error code and request id -- the id Stripe support asks for -- and then
-// rethrown unchanged.
 @Component
 class StripeGatewayImpl : StripeGateway {
     private val logger = LoggerFactory.getLogger(StripeGatewayImpl::class.java)

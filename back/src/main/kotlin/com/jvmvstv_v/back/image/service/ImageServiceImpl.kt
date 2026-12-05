@@ -24,8 +24,11 @@ class ImageServiceImpl(private val imageRepository: ImageRepository) : ImageServ
         if (data.size > MAX_IMAGE_BYTES) {
             throw AuthException("Image is too large (max ${MAX_IMAGE_BYTES / (1024 * 1024)}MB)")
         }
-        val image = imageRepository.insert(ownerType, ownerId, mimeType, data)
-        logger.info("Stored {} image {} for owner {} ({}, {} bytes)", ownerType, image.id, ownerId, mimeType, data.size)
+
+        val detectedType = detectImageType(data)
+            ?: throw AuthException("Only JPEG, PNG, GIF and WebP images are allowed")
+        val image = imageRepository.insert(ownerType, ownerId, detectedType, data)
+        logger.info("Stored {} image {} for owner {} ({}, {} bytes)", ownerType, image.id, ownerId, detectedType, data.size)
         return image
     }
 
@@ -47,3 +50,19 @@ class ImageServiceImpl(private val imageRepository: ImageRepository) : ImageServ
             throw AuthException("Image data is not valid base64")
         }
 }
+
+private val PNG_SIGNATURE = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+private val JPEG_SIGNATURE = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte())
+
+/** Identifies an allowed image format from its magic bytes; null for anything else. */
+internal fun detectImageType(data: ByteArray): String? = when {
+    data.startsWith(JPEG_SIGNATURE) -> "image/jpeg"
+    data.startsWith(PNG_SIGNATURE) -> "image/png"
+    data.startsWith("GIF87a".toByteArray()) || data.startsWith("GIF89a".toByteArray()) -> "image/gif"
+    data.size >= 12 && data.startsWith("RIFF".toByteArray()) &&
+        data.copyOfRange(8, 12).contentEquals("WEBP".toByteArray()) -> "image/webp"
+    else -> null
+}
+
+private fun ByteArray.startsWith(prefix: ByteArray): Boolean =
+    size >= prefix.size && prefix.indices.all { this[it] == prefix[it] }

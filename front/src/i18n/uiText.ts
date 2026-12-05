@@ -126,6 +126,11 @@ const UI_TEXT = {
   registerAlreadyMember: { EN: 'Already a member?', RU: 'Уже есть аккаунт?', SRB: 'Već imaš nalog?' },
   registerSignIn: { EN: 'Sign in', RU: 'Войти', SRB: 'Prijavi se' },
   registerFailed: { EN: 'Registration failed.', RU: 'Не удалось зарегистрироваться.', SRB: 'Registracija nije uspela.' },
+  unsupportedImage: {
+    EN: 'Please choose a JPEG, PNG, GIF or WebP photo.',
+    RU: 'Выберите фото в формате JPEG, PNG, GIF или WebP.',
+    SRB: 'Izaberite fotografiju u formatu JPEG, PNG, GIF ili WebP.',
+  },
 } as const
 
 export type UiTextKey = keyof typeof UI_TEXT

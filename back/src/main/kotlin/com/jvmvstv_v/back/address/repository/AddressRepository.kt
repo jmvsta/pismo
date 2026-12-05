@@ -10,4 +10,5 @@ interface AddressRepository {
     fun create(userId: UUID, input: CreateAddressInput): UserAddress
     fun update(id: UUID, input: UpdateAddressInput): UserAddress
     fun delete(id: UUID): Boolean
+    fun lockAddressesOf(userId: UUID)
 }

@@ -1,5 +1,5 @@
 import { useState, type ChangeEvent } from 'react'
-import { prepareImageForUpload } from '../../lib/prepareImage.ts'
+import { IMAGE_ACCEPT, prepareImageForUpload, UnsupportedImageError } from '../../lib/prepareImage.ts'
 
 export interface PendingPhoto {
   mimeType: string
@@ -7,7 +7,6 @@ export interface PendingPhoto {
   previewUrl: string
 }
 
-const ACCEPTED_TYPES = 'image/png, image/jpeg, image/webp, image/gif'
 const PHOTO_MAX_SIDE = 1600
 
 interface PhotoAttachmentsProps {
@@ -32,8 +31,8 @@ function PhotoAttachments({ photos, onChange, disabled }: PhotoAttachmentsProps)
         }),
       )
       onChange([...photos, ...added])
-    } catch {
-      setError('Could not read one of the selected photos.')
+    } catch (err) {
+      setError(err instanceof UnsupportedImageError ? err.message : 'Could not read one of the selected photos.')
     }
   }
 
@@ -47,7 +46,7 @@ function PhotoAttachments({ photos, onChange, disabled }: PhotoAttachmentsProps)
         <span>+ Add photos</span>
         <input
           type="file"
-          accept={ACCEPTED_TYPES}
+          accept={IMAGE_ACCEPT}
           multiple
           disabled={disabled}
           onChange={handleFilesSelected}

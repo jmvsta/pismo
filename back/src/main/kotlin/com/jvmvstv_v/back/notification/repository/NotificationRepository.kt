@@ -7,6 +7,6 @@ import java.util.UUID
 interface NotificationRepository {
     fun insert(userId: UUID, type: NotificationType, title: String, body: String?, subjectId: UUID?): Notification
     fun findForUser(userId: UUID, unreadOnly: Boolean): List<Notification>
-    fun markRead(id: UUID, userId: UUID): Notification
+    fun markRead(id: UUID, userId: UUID): Notification?
     fun countUnread(userId: UUID): Int
 }

@@ -3,6 +3,7 @@ package com.jvmvstv_v.back.user.service
 import com.jvmvstv_v.back.common.AuthException
 import com.jvmvstv_v.back.common.CurrentUser
 import com.jvmvstv_v.back.common.SecureTokenGenerator
+import com.jvmvstv_v.back.common.runAfterCommit
 import com.jvmvstv_v.back.image.model.ImageOwnerType
 import com.jvmvstv_v.back.image.service.ImageService
 import com.jvmvstv_v.back.user.email.EmailGateway
@@ -26,6 +27,7 @@ import kotlin.random.Random
 
 private val TOKEN_LIFETIME: Duration = Duration.ofHours(1)
 private val VERIFICATION_CODE_LIFETIME: Duration = Duration.ofHours(24)
+private const val MAX_VERIFICATION_ATTEMPTS = 5
 
 @Service
 class UserServiceImpl(
@@ -57,20 +59,19 @@ class UserServiceImpl(
         }
     }
 
+    @Transactional
     override fun replaceAvatar(mimeType: String, imageBase64: String): User {
         val userId = CurrentUser.id
-        val previousAvatarImageId = userRepository.findById(userId)?.avatarImageId
+        val previousAvatarImageId = userRepository.findAvatarImageIdForUpdate(userId)
         val image = imageService.store(ImageOwnerType.USER_AVATAR, userId, mimeType, imageBase64)
         val updated = userRepository.setAvatarImage(userId, image.id)
         previousAvatarImageId?.let { imageService.delete(it) }
         return updated
     }
 
-    // Transactional so a failure past this point (e.g. the verification email failing to
-    // send) rolls back the insert too -- otherwise a failed send leaves an orphaned account
-    // that permanently occupies its email/nickname without ever being able to verify.
     @Transactional
     override fun register(input: RegisterInput): User {
+        userRepository.lockEmail(input.email)
         validateRegistration(input)
         val passwordHash = passwordEncoder.encode(input.password) ?: error("Password hashing failed")
         val user = try {
@@ -100,17 +101,14 @@ class UserServiceImpl(
         return user.copy(authToken = issueToken(user.id))
     }
 
-    // Three cases: this Google account has signed in before (linked already), this email
-    // already has a password account (link Google to it), or neither (create a fresh user).
-    // Either way the caller gets back the same shape register()/login() return -- a bearer
-    // token, not a Google token. Rules acceptance is implicit here: there's no separate
-    // "accept the rules" step in the OAuth flow the way there is on the register form.
+    @Transactional
     override fun loginWithOauth(
         provider: OauthProvider,
         providerUserId: String,
         email: String,
         suggestedNickname: String?,
     ): User {
+        userRepository.lockEmail(email)
         val linkedUserId = userRepository.findUserIdByOauthAccount(provider, providerUserId)
         val userId = when {
             linkedUserId != null -> linkedUserId
@@ -140,8 +138,8 @@ class UserServiceImpl(
 
     override fun logout() {
         val userId = CurrentUser.id
-        userRepository.clearAuthToken(userId)
-        logger.info("User {} logged out", userId)
+        CurrentUser.token?.let { userRepository.deleteSession(it) }
+        logger.info("User {} logged out of one session", userId)
     }
 
     private fun requireActiveStatus(user: User) {
@@ -160,12 +158,20 @@ class UserServiceImpl(
 
     override fun confirmEmail(code: String): User {
         val userId = CurrentUser.id
-        val (storedCode, expiresAt) = userRepository.findEmailVerificationCode(userId)
-            ?: throw AuthException("No verification code is pending")
-        if (OffsetDateTime.now().isAfter(expiresAt)) {
+        val attempt = userRepository.consumeEmailVerificationAttempt(userId, MAX_VERIFICATION_ATTEMPTS)
+            ?: if (userRepository.findEmailVerificationCode(userId) != null) {
+                throw AuthException("Too many incorrect attempts -- request a new code")
+            } else {
+                throw AuthException("No verification code is pending")
+            }
+        if (OffsetDateTime.now().isAfter(attempt.expiresAt)) {
             throw AuthException("This code has expired -- request a new one")
         }
-        if (storedCode != code) throw AuthException("Incorrect code")
+        if (attempt.code != code) {
+            val left = MAX_VERIFICATION_ATTEMPTS - attempt.attempt
+            if (left == 0) throw AuthException("Incorrect code. No attempts left -- request a new code")
+            throw AuthException("Incorrect code. $left attempt(s) left")
+        }
         userRepository.markEmailVerified(userId)
         logger.info("User {} verified their email", userId)
         return userRepository.findById(userId) ?: error("User $userId not found")
@@ -201,13 +207,13 @@ class UserServiceImpl(
     private fun issueVerificationCode(userId: UUID, email: String) {
         val code = Random.nextInt(0, 1_000_000).toString().padStart(6, '0')
         userRepository.setEmailVerificationCode(userId, code, OffsetDateTime.now().plus(VERIFICATION_CODE_LIFETIME))
-        emailGateway.sendVerificationCode(email, code)
+        runAfterCommit("Sending the verification code to user $userId") { emailGateway.sendVerificationCode(email, code) }
         logger.debug("Verification code issued for user {}", userId)
     }
 
     private fun issueToken(userId: UUID): String {
         val token = SecureTokenGenerator.generate()
-        userRepository.setAuthToken(userId, token, OffsetDateTime.now().plus(TOKEN_LIFETIME))
+        userRepository.addSession(userId, token, OffsetDateTime.now().plus(TOKEN_LIFETIME))
         return token
     }
 

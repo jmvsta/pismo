@@ -20,9 +20,25 @@ interface MatchingRepository {
         message: String?,
         source: PenPalRequestSource = PenPalRequestSource.STANDARD,
     ): PenPalRequest
-    fun respondToRequest(id: UUID, accept: Boolean): PenPalRequest
-    fun cancelRequest(id: UUID): PenPalRequest
-    fun endConnection(id: UUID): PenPalConnection
+    /**
+     * Accepts (creating the connection) or declines the request, only while it is still PENDING:
+     * the status check is part of the UPDATE, so of two concurrent responses -- or a response and
+     * a cancel -- only one wins. Null when the request was no longer pending.
+     */
+    fun respondToRequest(id: UUID, accept: Boolean): PenPalRequest?
+
+    /** Cancels the request only while it is still PENDING; null otherwise (see [respondToRequest]). */
+    fun cancelRequest(id: UUID): PenPalRequest?
+
+    /** Ends the connection only if it hasn't ended yet; null otherwise. */
+    fun endConnection(id: UUID, endedById: UUID): PenPalConnection?
+
+    /**
+     * Serialises everything that concerns this pair of users until the current transaction ends
+     * (a Postgres transaction-level advisory lock; the order of the two ids doesn't matter).
+     * Must be called inside a transaction -- outside one the lock is released immediately.
+     */
+    fun lockPair(userAId: UUID, userBId: UUID)
     fun findSuggestedProfiles(userId: UUID, search: String?, limit: Int, offset: Int): List<SuggestedProfile>
     fun findHiddenProfiles(userId: UUID, limit: Int, offset: Int): List<SuggestedProfile>
     fun hideProfile(userId: UUID, hiddenUserId: UUID)
