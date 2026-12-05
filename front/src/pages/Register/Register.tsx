@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useUserStore } from '../../store/userStore.ts'
 import { useLanguageStore } from '../../store/languageStore.ts'
 import { uiText } from '../../i18n/uiText.ts'
-import { prepareImageForUpload } from '../../lib/prepareImage.ts'
+import { IMAGE_ACCEPT, isAcceptedImage, prepareImageForUpload } from '../../lib/prepareImage.ts'
 import LanguageSwitcher from '../../components/LanguageSwitcher/LanguageSwitcher.tsx'
 import './Register.css'
 
@@ -31,7 +31,13 @@ function Register() {
 
   const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
+    e.target.value = ''
     if (!file) return
+    if (!isAcceptedImage(file)) {
+      setError(uiText('unsupportedImage', language))
+      return
+    }
+    setError(null)
     setAvatarFile(file)
     setAvatarPreview(URL.createObjectURL(file))
   }
@@ -109,7 +115,7 @@ function Register() {
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/*"
+              accept={IMAGE_ACCEPT}
               onChange={handleAvatarChange}
               hidden
             />

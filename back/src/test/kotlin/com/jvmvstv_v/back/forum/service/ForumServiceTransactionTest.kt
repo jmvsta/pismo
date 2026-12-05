@@ -67,7 +67,10 @@ class ForumServiceTransactionTest {
         val postgres = PostgreSQLContainer("postgres:14.24-alpine3.23")
 
         private const val LETTER_EXPERIENCES_TOPIC = 1 // seeded by V013
-        private val PNG_BASE64 = Base64.getEncoder().encodeToString(byteArrayOf(1, 2, 3))
+        // PNG signature + a few bytes: enough for ImageService's magic-byte check.
+        private val PNG_BASE64 = Base64.getEncoder().encodeToString(
+            byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3),
+        )
     }
 
     @Autowired lateinit var forumService: ForumService

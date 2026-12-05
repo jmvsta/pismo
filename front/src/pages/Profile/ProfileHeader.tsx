@@ -3,7 +3,7 @@ import type { User } from '../../services/user/index.ts'
 import type { UserBadge, UserLetterRankBadge } from '../../services/badges/index.ts'
 import { imageUrl } from '../../services/imageUrl.ts'
 import { renderRichText } from '../../lib/richText.tsx'
-import { prepareImageForUpload } from '../../lib/prepareImage.ts'
+import { IMAGE_ACCEPT, prepareImageForUpload } from '../../lib/prepareImage.ts'
 import BadgeChips from './BadgeChips.tsx'
 import LetterRankBadgeChips from './LetterRankBadgeChips.tsx'
 import ProfileBioEditor from './ProfileBioEditor.tsx'
@@ -67,7 +67,7 @@ function ProfileHeader({ user, badges, letterRankBadges = [], onAvatarChange, on
             <span>{uploading ? 'Uploading…' : 'Change photo'}</span>
             <input
               type="file"
-              accept="image/png, image/jpeg, image/webp, image/gif"
+              accept={IMAGE_ACCEPT}
               disabled={uploading}
               onChange={handleFileSelected}
             />
