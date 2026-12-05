@@ -108,14 +108,26 @@ class JooqLetterRepository(
         return findById(id) ?: error("Letter $id not found")
     }
 
-    override fun delete(id: UUID): Boolean = dsl.deleteFrom(LETTERS).where(L_ID.eq(id)).execute() > 0
+    override fun delete(id: UUID, onlyIfStatusIn: Set<LetterStatus>): Boolean =
+        dsl.deleteFrom(LETTERS)
+            .where(L_ID.eq(id)).and(L_STATUS.`in`(onlyIfStatusIn.map { it.name }))
+            .execute() > 0
 
-    override fun updateStatus(id: UUID, status: LetterStatus, location: String?, note: String?): Letter {
+    override fun updateStatus(
+        id: UUID,
+        from: Set<LetterStatus>,
+        status: LetterStatus,
+        location: String?,
+        note: String?,
+    ): Letter? {
         val now = OffsetDateTime.now()
         val step = dsl.update(LETTERS).set(L_STATUS, status.name).set(L_UPDATED_AT, now)
         if (status == LetterStatus.SENT) step.set(L_SENT_AT, now)
         if (status == LetterStatus.DELIVERED) step.set(L_DELIVERED_AT, now)
-        step.where(L_ID.eq(id)).execute()
+        // A concurrent writer holding the row makes this wait; Postgres then re-checks the status
+        // against the committed row, so the loser matches 0 rows instead of applying twice.
+        val changed = step.where(L_ID.eq(id)).and(L_STATUS.`in`(from.map { it.name })).execute()
+        if (changed == 0) return null
         dsl.insertInto(EVENTS)
             .columns(EV_ID, EV_LETTER_ID, EV_STATUS, EV_LOCATION, EV_NOTE, EV_OCCURRED_AT, EV_CREATED_AT)
             .values(UUID.randomUUID(), id, status.name, location, note, now, now)
