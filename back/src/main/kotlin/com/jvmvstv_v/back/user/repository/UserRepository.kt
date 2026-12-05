@@ -16,6 +16,7 @@ interface UserRepository {
     fun findAll(): List<User>
     fun update(id: UUID, input: UpdateProfileInput): User
     fun setAvatarImage(userId: UUID, imageId: UUID): User
+    fun findAvatarImageIdForUpdate(userId: UUID): UUID?
     fun create(input: RegisterInput, passwordHash: String): User
     fun existsByEmailOrNickname(email: String, nickname: String): Boolean
     fun existsByNickname(nickname: String, excludingUserId: UUID): Boolean

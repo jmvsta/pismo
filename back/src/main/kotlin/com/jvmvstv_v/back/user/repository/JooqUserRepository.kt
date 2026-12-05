@@ -69,6 +69,9 @@ class JooqUserRepository(private val dsl: DSLContext) : UserRepository {
         return findById(id) ?: error("User $id not found")
     }
 
+    override fun findAvatarImageIdForUpdate(userId: UUID): UUID? =
+        dsl.select(AVATAR_IMAGE_ID).from(USERS).where(ID.eq(userId)).forUpdate().fetchOne(AVATAR_IMAGE_ID)
+
     override fun setAvatarImage(userId: UUID, imageId: UUID): User {
         dsl.update(USERS)
             .set(AVATAR_IMAGE_ID, imageId)

@@ -57,9 +57,10 @@ class UserServiceImpl(
         }
     }
 
+    @Transactional
     override fun replaceAvatar(mimeType: String, imageBase64: String): User {
         val userId = CurrentUser.id
-        val previousAvatarImageId = userRepository.findById(userId)?.avatarImageId
+        val previousAvatarImageId = userRepository.findAvatarImageIdForUpdate(userId)
         val image = imageService.store(ImageOwnerType.USER_AVATAR, userId, mimeType, imageBase64)
         val updated = userRepository.setAvatarImage(userId, image.id)
         previousAvatarImageId?.let { imageService.delete(it) }

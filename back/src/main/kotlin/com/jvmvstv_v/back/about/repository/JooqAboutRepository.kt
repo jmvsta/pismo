@@ -74,6 +74,10 @@ class JooqAboutRepository(private val dsl: DSLContext) : AboutRepository {
         return AboutPage(canvases = findCanvases(), updatedAt = updatedAt.toString())
     }
 
+    override fun lockPage() {
+        dsl.fetch("select pg_advisory_xact_lock(hashtextextended('about-page', 0))")
+    }
+
     override fun addCanvas(id: UUID): AboutPage {
         val nextPosition = (dsl.select(DSL.max(C_POSITION)).from(CANVASES).fetchOne(0, Int::class.java) ?: -1) + 1
         dsl.insertInto(CANVASES)

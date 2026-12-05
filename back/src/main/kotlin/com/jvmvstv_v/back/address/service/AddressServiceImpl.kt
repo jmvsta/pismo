@@ -9,6 +9,7 @@ import com.jvmvstv_v.back.common.CurrentUser
 import com.jvmvstv_v.back.matching.repository.MatchingRepository
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
 import java.util.UUID
 
 @Service
@@ -29,6 +30,7 @@ class AddressServiceImpl(
             connection.userB.id -> connection.userA.id
             else -> throw AuthException("You are not part of this connection")
         }
+        if (connection.endedAt != null) throw AuthException("This connection has ended")
         val address = addressRepository.findForUser(otherId).firstOrNull()
         logger.info(
             "User {} looked up the address of pen pal {} in connection {}: {}",
@@ -37,14 +39,18 @@ class AddressServiceImpl(
         return address
     }
 
+    @Transactional
     override fun createAddress(input: CreateAddressInput): UserAddress {
+        addressRepository.lockAddressesOf(CurrentUser.id)
         val created = addressRepository.create(CurrentUser.id, input)
         logger.info("User {} added address {}", CurrentUser.id, created.id)
         return created
     }
 
+    @Transactional
     override fun updateAddress(id: UUID, input: UpdateAddressInput): UserAddress {
         requireOwnAddress(id)
+        addressRepository.lockAddressesOf(CurrentUser.id)
         val updated = addressRepository.update(id, input)
         logger.info("User {} updated address {}", CurrentUser.id, id)
         return updated

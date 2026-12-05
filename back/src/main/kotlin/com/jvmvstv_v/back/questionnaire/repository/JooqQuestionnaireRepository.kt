@@ -91,12 +91,12 @@ class JooqQuestionnaireRepository(
                 .fetchOne { toVersion(it) }!!
         }
 
-    override fun submitResponse(id: UUID): UserQuestionnaireResponse {
-        dsl.update(RESPONSES)
+    override fun submitResponse(id: UUID, userId: UUID): UserQuestionnaireResponse? {
+        val changed = dsl.update(RESPONSES)
             .set(RE_SUBMITTED_AT, OffsetDateTime.now())
-            .where(RE_ID.eq(id))
+            .where(RE_ID.eq(id)).and(RE_USER_ID.eq(userId))
             .execute()
-        return findResponseById(id) ?: error("Questionnaire response $id not found")
+        return if (changed > 0) findResponseById(id) else null
     }
 
     private fun findResponseById(id: UUID): UserQuestionnaireResponse? =

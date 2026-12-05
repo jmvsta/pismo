@@ -1,5 +1,6 @@
 package com.jvmvstv_v.back.notification.service
 
+import com.jvmvstv_v.back.common.AuthException
 import com.jvmvstv_v.back.common.CurrentUser
 import com.jvmvstv_v.back.notification.model.Notification
 import com.jvmvstv_v.back.notification.model.NotificationType
@@ -44,5 +45,6 @@ class NotificationServiceImpl(
 
     override fun unreadCount(): Int = notificationRepository.countUnread(CurrentUser.id)
 
-    override fun markRead(id: UUID): Notification = notificationRepository.markRead(id, CurrentUser.id)
+    override fun markRead(id: UUID): Notification =
+        notificationRepository.markRead(id, CurrentUser.id) ?: throw AuthException("Notification not found")
 }

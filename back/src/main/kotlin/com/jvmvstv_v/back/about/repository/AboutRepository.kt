@@ -10,6 +10,7 @@ import java.util.UUID
 
 interface AboutRepository {
     fun find(): AboutPage
+    fun lockPage()
     fun addCanvas(id: UUID): AboutPage
     fun moveCanvas(id: UUID, direction: AboutPageMoveDirection): AboutPage
     fun updateCanvasHeight(id: UUID, height: Double): AboutPage

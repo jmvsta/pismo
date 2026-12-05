@@ -1,5 +1,6 @@
 package com.jvmvstv_v.back.questionnaire.service
 
+import com.jvmvstv_v.back.common.AuthException
 import com.jvmvstv_v.back.common.CurrentUser
 import com.jvmvstv_v.back.questionnaire.model.QuestionnaireKind
 import com.jvmvstv_v.back.questionnaire.model.QuestionnaireVersion
@@ -41,7 +42,8 @@ class QuestionnaireServiceImpl(
     }
 
     override fun submitResponse(id: UUID): UserQuestionnaireResponse {
-        val submitted = questionnaireRepository.submitResponse(id)
+        val submitted = questionnaireRepository.submitResponse(id, CurrentUser.id)
+            ?: throw AuthException("Questionnaire response not found")
         logger.info("User {} submitted questionnaire response {}", CurrentUser.id, id)
         return submitted
     }
