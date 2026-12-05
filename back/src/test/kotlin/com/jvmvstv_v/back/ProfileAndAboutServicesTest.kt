@@ -112,7 +112,7 @@ class ProfileAndAboutServicesTest {
     inner class QuestionnaireResponses {
 
         private fun saveResponseAs(userId: UUID): UUID = asUser(userId) {
-            questionnaireService.saveResponse(SaveQuestionnaireResponseInput(anyQuestionnaireVersionId(), "{}")).id
+            questionnaireService.saveResponse(SaveQuestionnaireResponseInput(anyQuestionnaireVersionId(), "{}", null)).id
         }
 
         @Test
@@ -133,6 +133,117 @@ class ProfileAndAboutServicesTest {
             questionnaireService.submitResponse(responseId)
 
             assertThat(isSubmitted(responseId)).isTrue()
+        }
+    }
+
+    @Nested
+    inner class QuestionnaireAnswers {
+
+        private fun save(answers: String, expectedRevision: Int? = null) =
+            questionnaireService.saveResponse(
+                SaveQuestionnaireResponseInput(activeRegistrationVersionId(), answers, expectedRevision),
+            )
+
+        private fun assertRefused(answers: String, message: String) {
+            loginAs(alice)
+            assertThrows<AuthException> { save(answers) }.also { assertThat(it).hasMessage(message) }
+            assertThat(count("select count(*) from user_questionnaire_responses where user_id = ?", alice)).isZero()
+        }
+
+        @Test
+        fun `answers matching the questionnaire are saved`() {
+            loginAs(alice)
+
+            val saved = save(
+                """{"q01_ideal_now":"terrace_book_coffee","q05_travel_mode":"by bike, slowly","hobbies_sport":["tennis","table_tennis"]}""",
+            )
+
+            assertThat(saved.revision).isZero()
+        }
+
+        @Test
+        fun `unknown question is refused`() =
+            assertRefused("""{"q99_made_up":"x"}""", "Unknown question: q99_made_up")
+
+        @Test
+        fun `option that does not exist is refused`() =
+            assertRefused("""{"q01_ideal_now":"anything I like"}""", "Invalid answer for question q01_ideal_now")
+
+        @Test
+        fun `list for a single choice question is refused`() =
+            assertRefused("""{"q01_ideal_now":["terrace_book_coffee"]}""", "Invalid answer for question q01_ideal_now")
+
+        @Test
+        fun `multi choice that is not a list of known options is refused`() {
+            assertRefused("""{"hobbies_sport":"tennis"}""", "Invalid answer for question hobbies_sport")
+            assertRefused("""{"hobbies_sport":["tennis","tennis"]}""", "Invalid answer for question hobbies_sport")
+            assertRefused("""{"hobbies_sport":["tennis","skydiving_on_mars"]}""", "Invalid answer for question hobbies_sport")
+        }
+
+        @Test
+        fun `free text longer than 500 characters is refused`() =
+            assertRefused("""{"q05_travel_mode":"${"x".repeat(501)}"}""", "Invalid answer for question q05_travel_mode")
+
+        @Test
+        fun `answers that are not an object are refused`() {
+            assertRefused("""["q01_ideal_now"]""", "Answers must be an object keyed by question")
+            assertRefused("""not json""", "Answers are not valid JSON")
+        }
+
+        @Test
+        fun `answers for an archived questionnaire version are refused`() {
+            val archivedId = (
+                dsl.fetchValue(
+                    "insert into questionnaire_versions (kind, version, definition, is_active) " +
+                        "select kind, 1000 + (select count(*) from questionnaire_versions), definition, false " +
+                        "from questionnaire_versions where kind = 'registration' and is_active returning id",
+                ) as Number
+                ).toInt()
+            loginAs(alice)
+
+            assertThrows<AuthException> {
+                questionnaireService.saveResponse(SaveQuestionnaireResponseInput(archivedId, "{}", null))
+            }.also { assertThat(it).hasMessageContaining("no longer active") }
+        }
+
+        @Test
+        fun `each save moves the revision on and a save from an outdated tab is refused`() {
+            loginAs(alice)
+            val first = save("""{"q01_ideal_now":"terrace_book_coffee"}""")
+            val second = save("""{"q01_ideal_now":"hiking_active"}""", expectedRevision = first.revision)
+
+            assertThrows<AuthException> { save("""{"q01_ideal_now":"terrace_book_coffee"}""", expectedRevision = first.revision) }
+                .also { assertThat(it).hasMessageContaining("changed in another window") }
+            assertThrows<AuthException> { save("{}", expectedRevision = null) }
+
+            assertThat(second.revision).isEqualTo(first.revision + 1)
+            assertThat(savedAnswers(alice)).contains("hiking_active")
+        }
+
+        @Test
+        fun `submitted answers stay editable`() {
+            loginAs(alice)
+            val saved = save("""{"q01_ideal_now":"terrace_book_coffee"}""")
+            questionnaireService.submitResponse(saved.id)
+
+            val edited = save("""{"q01_ideal_now":"hiking_active"}""", expectedRevision = saved.revision)
+
+            assertThat(edited.submittedAt).isNotNull()
+            assertThat(savedAnswers(alice)).contains("hiking_active")
+        }
+
+        @Test
+        fun `two tabs saving at the same time keep one and refuse the other`() {
+            val created = asUser(alice) { save("""{"q01_ideal_now":"terrace_book_coffee"}""") }
+
+            val (first, second) = runOverlapping(
+                first = { asUser(alice) { save("""{"q01_ideal_now":"hiking_active"}""", created.revision) } },
+                second = { asUser(alice) { save("""{"q01_ideal_now":"terrace_book_coffee"}""", created.revision) } },
+            )
+
+            assertThat(first).isNull()
+            assertThat(second).isInstanceOf(AuthException::class.java)
+            assertThat(savedAnswers(alice)).contains("hiking_active")
         }
     }
 
@@ -374,8 +485,17 @@ class ProfileAndAboutServicesTest {
     private fun address(name: String, primary: Boolean) =
         CreateAddressInput(name, "Main street 1", null, "Belgrade", null, "11000", "RS", primary)
 
-    private fun anyQuestionnaireVersionId(): Int =
-        (dsl.fetchValue("select id from questionnaire_versions order by id limit 1") as Number).toInt()
+    private fun anyQuestionnaireVersionId(): Int = activeRegistrationVersionId()
+
+    private fun activeRegistrationVersionId(): Int =
+        (dsl.fetchValue("select id from questionnaire_versions where kind = 'registration' and is_active") as Number).toInt()
+
+    private fun savedAnswers(userId: UUID): String =
+        dsl.fetchValue(
+            "select answers::text from user_questionnaire_responses where user_id = ? " +
+                "and questionnaire_version_id = ?",
+            userId, activeRegistrationVersionId(),
+        ) as String
 
     private fun runOverlapping(first: () -> Any?, second: () -> Any?): Pair<Throwable?, Throwable?> {
         val firstDone = CountDownLatch(1)

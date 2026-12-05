@@ -34,6 +34,7 @@ type UserQuestionnaireResponse {
     questionnaireVersion: QuestionnaireVersion!
     answers: String!
     submittedAt: String
+    revision: Int!
     createdAt: String!
     updatedAt: String!
 }
@@ -41,9 +42,11 @@ type UserQuestionnaireResponse {
 input SaveQuestionnaireResponseInput {
     questionnaireVersionId: ID!
     answers: String!
+    expectedRevision: Int
 }
 
 input SaveQuestionnaireTemplateInput {
     kind: QuestionnaireKind!
     definition: String!
+    baseVersion: Int!
 }

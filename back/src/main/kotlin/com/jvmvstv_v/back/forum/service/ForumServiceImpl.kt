@@ -131,15 +131,13 @@ class ForumServiceImpl(
 
     @Transactional
     override fun thankPost(postId: UUID): ForumPost {
-        val post = forumRepository.findPostById(postId) ?: throw AuthException("Post not found")
-        if (post.author.id == CurrentUser.id) throw AuthException("You can't thank your own post")
+        forumRepository.findPostById(postId) ?: throw AuthException("Post not found")
         return forumRepository.thankPost(postId, CurrentUser.id)
     }
 
     @Transactional
     override fun thankReply(replyId: UUID): ForumReply {
-        val reply = forumRepository.findReplyById(replyId) ?: throw AuthException("Reply not found")
-        if (reply.author.id == CurrentUser.id) throw AuthException("You can't thank your own reply")
+        forumRepository.findReplyById(replyId) ?: throw AuthException("Reply not found")
         return forumRepository.thankReply(replyId, CurrentUser.id)
     }
 

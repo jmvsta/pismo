@@ -35,6 +35,7 @@ class JooqQuestionnaireRepository(
     private val RE_SUBMITTED_AT = DSL.field("submitted_at", SQLDataType.TIMESTAMPWITHTIMEZONE)
     private val RE_CREATED_AT = DSL.field("created_at", SQLDataType.TIMESTAMPWITHTIMEZONE)
     private val RE_UPDATED_AT = DSL.field("updated_at", SQLDataType.TIMESTAMPWITHTIMEZONE)
+    private val RE_REVISION = DSL.field("revision", SQLDataType.INTEGER)
 
     override fun findActiveVersion(kind: QuestionnaireKind): QuestionnaireVersion? =
         dsl.select(V_ID, V_KIND, V_VERSION, V_DEFINITION, V_IS_ACTIVE, V_CREATED_AT)
@@ -56,33 +57,48 @@ class JooqQuestionnaireRepository(
             .fetch { toVersion(it) }
 
     override fun findResponse(userId: UUID, questionnaireVersionId: Int): UserQuestionnaireResponse? =
-        dsl.select(RE_ID, RE_USER_ID, RE_VERSION_ID, RE_ANSWERS, RE_SUBMITTED_AT, RE_CREATED_AT, RE_UPDATED_AT)
+        dsl.select(RE_ID, RE_USER_ID, RE_VERSION_ID, RE_ANSWERS, RE_SUBMITTED_AT, RE_REVISION, RE_CREATED_AT, RE_UPDATED_AT)
             .from(RESPONSES)
             .where(RE_USER_ID.eq(userId)).and(RE_VERSION_ID.eq(questionnaireVersionId))
             .fetchOne { toResponse(it) }
 
-    override fun saveResponse(userId: UUID, input: SaveQuestionnaireResponseInput): UserQuestionnaireResponse {
+    override fun saveResponse(userId: UUID, input: SaveQuestionnaireResponseInput): UserQuestionnaireResponse? {
         val now = OffsetDateTime.now()
-        dsl.insertInto(RESPONSES)
-            .columns(RE_USER_ID, RE_VERSION_ID, RE_ANSWERS, RE_CREATED_AT, RE_UPDATED_AT)
-            .values(userId, input.questionnaireVersionId, JSONB.valueOf(input.answers), now, now)
-            .onConflict(RE_USER_ID, RE_VERSION_ID)
-            .doUpdate()
-            .set(RE_ANSWERS, JSONB.valueOf(input.answers))
-            .set(RE_UPDATED_AT, now)
-            .execute()
-        return findResponse(userId, input.questionnaireVersionId) ?: error("Questionnaire response not found")
+        val answers = JSONB.valueOf(input.answers)
+        val changed = if (input.expectedRevision == null) {
+            dsl.insertInto(RESPONSES)
+                .columns(RE_USER_ID, RE_VERSION_ID, RE_ANSWERS, RE_CREATED_AT, RE_UPDATED_AT)
+                .values(userId, input.questionnaireVersionId, answers, now, now)
+                .onConflictDoNothing()
+                .execute()
+        } else {
+            dsl.update(RESPONSES)
+                .set(RE_ANSWERS, answers)
+                .set(RE_UPDATED_AT, now)
+                .set(RE_REVISION, RE_REVISION.plus(1))
+                .where(RE_USER_ID.eq(userId))
+                .and(RE_VERSION_ID.eq(input.questionnaireVersionId))
+                .and(RE_REVISION.eq(input.expectedRevision))
+                .execute()
+        }
+        return if (changed > 0) findResponse(userId, input.questionnaireVersionId) else null
     }
 
-    override fun saveTemplate(kind: QuestionnaireKind, definition: String): QuestionnaireVersion =
+    override fun saveTemplate(kind: QuestionnaireKind, definition: String, baseVersion: Int): QuestionnaireVersion? =
         dsl.transactionResult { config ->
             val tx = config.dsl()
             val kindValue = kind.name.lowercase()
-            val nextVersion = (tx.select(DSL.max(V_VERSION)).from(VERSIONS).where(V_KIND.eq(kindValue)).fetchOne(0, Int::class.java) ?: 0) + 1
-            tx.update(VERSIONS).set(V_IS_ACTIVE, false).where(V_KIND.eq(kindValue)).and(V_IS_ACTIVE.isTrue).execute()
+            val latestVersion = tx.select(DSL.max(V_VERSION)).from(VERSIONS).where(V_KIND.eq(kindValue)).fetchOne(0, Int::class.java) ?: 0
+            if (latestVersion != baseVersion) return@transactionResult null
+            if (baseVersion > 0) {
+                val deactivated = tx.update(VERSIONS).set(V_IS_ACTIVE, false)
+                    .where(V_KIND.eq(kindValue)).and(V_VERSION.eq(baseVersion)).and(V_IS_ACTIVE.isTrue)
+                    .execute()
+                if (deactivated == 0) return@transactionResult null
+            }
             val id = tx.insertInto(VERSIONS)
                 .columns(V_KIND, V_VERSION, V_DEFINITION, V_IS_ACTIVE)
-                .values(kindValue, nextVersion, JSONB.valueOf(definition), true)
+                .values(kindValue, baseVersion + 1, JSONB.valueOf(definition), true)
                 .returning(V_ID)
                 .fetchOne(V_ID)!!
             tx.select(V_ID, V_KIND, V_VERSION, V_DEFINITION, V_IS_ACTIVE, V_CREATED_AT)
@@ -100,7 +116,7 @@ class JooqQuestionnaireRepository(
     }
 
     private fun findResponseById(id: UUID): UserQuestionnaireResponse? =
-        dsl.select(RE_ID, RE_USER_ID, RE_VERSION_ID, RE_ANSWERS, RE_SUBMITTED_AT, RE_CREATED_AT, RE_UPDATED_AT)
+        dsl.select(RE_ID, RE_USER_ID, RE_VERSION_ID, RE_ANSWERS, RE_SUBMITTED_AT, RE_REVISION, RE_CREATED_AT, RE_UPDATED_AT)
             .from(RESPONSES)
             .where(RE_ID.eq(id))
             .fetchOne { toResponse(it) }
@@ -122,6 +138,7 @@ class JooqQuestionnaireRepository(
             questionnaireVersion = findVersionById(versionId) ?: error("Questionnaire version $versionId not found"),
             answers = record[RE_ANSWERS]!!.data(),
             submittedAt = record[RE_SUBMITTED_AT]?.toString(),
+            revision = record[RE_REVISION]!!,
             createdAt = record[RE_CREATED_AT]!!.toString(),
             updatedAt = record[RE_UPDATED_AT]!!.toString(),
         )

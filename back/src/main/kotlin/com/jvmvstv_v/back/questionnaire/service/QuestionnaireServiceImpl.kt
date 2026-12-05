@@ -9,12 +9,14 @@ import com.jvmvstv_v.back.questionnaire.model.SaveQuestionnaireTemplateInput
 import com.jvmvstv_v.back.questionnaire.model.UserQuestionnaireResponse
 import com.jvmvstv_v.back.questionnaire.repository.QuestionnaireRepository
 import org.slf4j.LoggerFactory
+import org.springframework.dao.DuplicateKeyException
 import org.springframework.stereotype.Service
 import java.util.UUID
 
 @Service
 class QuestionnaireServiceImpl(
     private val questionnaireRepository: QuestionnaireRepository,
+    private val answersValidator: QuestionnaireAnswersValidator,
 ) : QuestionnaireService {
     private val logger = LoggerFactory.getLogger(QuestionnaireServiceImpl::class.java)
 
@@ -36,7 +38,14 @@ class QuestionnaireServiceImpl(
         questionnaireRepository.findResponse(userId, questionnaireVersionId)
 
     override fun saveResponse(input: SaveQuestionnaireResponseInput): UserQuestionnaireResponse {
+        val version = questionnaireRepository.findVersionById(input.questionnaireVersionId)
+            ?: throw AuthException("Questionnaire not found")
+        if (!version.isActive) {
+            throw AuthException("This questionnaire version is no longer active. Reload to answer the current one.")
+        }
+        answersValidator.validate(version.definition, input.answers)
         val saved = questionnaireRepository.saveResponse(CurrentUser.id, input)
+            ?: throw AuthException("Your answers were changed in another window. Reload to continue from the latest answers.")
         logger.info("User {} saved questionnaire response {}", CurrentUser.id, saved.id)
         return saved
     }
@@ -50,7 +59,13 @@ class QuestionnaireServiceImpl(
 
     override fun saveTemplate(input: SaveQuestionnaireTemplateInput): QuestionnaireVersion {
         CurrentUser.requireAdmin()
-        val version = questionnaireRepository.saveTemplate(input.kind, input.definition)
+        val version = try {
+            questionnaireRepository.saveTemplate(input.kind, input.definition, input.baseVersion)
+        } catch (ex: DuplicateKeyException) {
+            null
+        } ?: throw AuthException(
+            "This questionnaire was changed by someone else since v${input.baseVersion}. Reload and edit the latest version.",
+        )
         logger.info("Admin {} saved a new {} questionnaire template (version {})", CurrentUser.id, input.kind, version.id)
         return version
     }
