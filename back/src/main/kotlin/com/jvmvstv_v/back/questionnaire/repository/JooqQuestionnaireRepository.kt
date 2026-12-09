@@ -84,21 +84,19 @@ class JooqQuestionnaireRepository(
         return if (changed > 0) findResponse(userId, input.questionnaireVersionId) else null
     }
 
-    override fun saveTemplate(kind: QuestionnaireKind, definition: String, baseVersion: Int): QuestionnaireVersion? =
+    override fun saveTemplate(kind: QuestionnaireKind, definition: String, baseVersion: Int, activate: Boolean): QuestionnaireVersion? =
         dsl.transactionResult { config ->
             val tx = config.dsl()
             val kindValue = kind.name.lowercase()
+            lockVersionsOfKind(tx, kindValue)
             val latestVersion = tx.select(DSL.max(V_VERSION)).from(VERSIONS).where(V_KIND.eq(kindValue)).fetchOne(0, Int::class.java) ?: 0
             if (latestVersion != baseVersion) return@transactionResult null
-            if (baseVersion > 0) {
-                val deactivated = tx.update(VERSIONS).set(V_IS_ACTIVE, false)
-                    .where(V_KIND.eq(kindValue)).and(V_VERSION.eq(baseVersion)).and(V_IS_ACTIVE.isTrue)
-                    .execute()
-                if (deactivated == 0) return@transactionResult null
+            if (activate) {
+                tx.update(VERSIONS).set(V_IS_ACTIVE, false).where(V_KIND.eq(kindValue)).and(V_IS_ACTIVE.isTrue).execute()
             }
             val id = tx.insertInto(VERSIONS)
                 .columns(V_KIND, V_VERSION, V_DEFINITION, V_IS_ACTIVE)
-                .values(kindValue, baseVersion + 1, JSONB.valueOf(definition), true)
+                .values(kindValue, baseVersion + 1, JSONB.valueOf(definition), activate)
                 .returning(V_ID)
                 .fetchOne(V_ID)!!
             tx.select(V_ID, V_KIND, V_VERSION, V_DEFINITION, V_IS_ACTIVE, V_CREATED_AT)
@@ -106,6 +104,24 @@ class JooqQuestionnaireRepository(
                 .where(V_ID.eq(id))
                 .fetchOne { toVersion(it) }!!
         }
+
+    override fun activateVersion(id: Int): QuestionnaireVersion? =
+        dsl.transactionResult { config ->
+            val tx = config.dsl()
+            val kindValue = tx.select(V_KIND).from(VERSIONS).where(V_ID.eq(id)).fetchOne(V_KIND)
+                ?: return@transactionResult null
+            lockVersionsOfKind(tx, kindValue)
+            tx.update(VERSIONS).set(V_IS_ACTIVE, false).where(V_KIND.eq(kindValue)).and(V_IS_ACTIVE.isTrue).execute()
+            tx.update(VERSIONS).set(V_IS_ACTIVE, true).where(V_ID.eq(id)).execute()
+            tx.select(V_ID, V_KIND, V_VERSION, V_DEFINITION, V_IS_ACTIVE, V_CREATED_AT)
+                .from(VERSIONS)
+                .where(V_ID.eq(id))
+                .fetchOne { toVersion(it) }
+        }
+
+    private fun lockVersionsOfKind(tx: DSLContext, kindValue: String) {
+        tx.select(V_ID).from(VERSIONS).where(V_KIND.eq(kindValue)).forUpdate().fetch()
+    }
 
     override fun submitResponse(id: UUID, userId: UUID): UserQuestionnaireResponse? {
         val changed = dsl.update(RESPONSES)

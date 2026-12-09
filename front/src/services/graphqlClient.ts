@@ -16,6 +16,21 @@ export class GraphqlRequestError extends Error {
   }
 }
 
+export class NetworkError extends Error {
+  constructor() {
+    super('Could not reach the server. Check your connection and try again.')
+  }
+}
+
+export class ServerUnavailableError extends Error {
+  readonly status: number
+
+  constructor(status: number) {
+    super('The server is temporarily unavailable. Please try again in a moment.')
+    this.status = status
+  }
+}
+
 interface GraphqlResponseBody<TData> {
   data?: TData
   errors?: GraphqlError[]
@@ -65,14 +80,20 @@ export class GraphqlClient {
       headers.Authorization = `Bearer ${this.authToken}`
     }
 
-    const response = await fetch(this.endpoint, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ query, variables }),
-    })
+    let response: Response
+    try {
+      response = await fetch(this.endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ query, variables }),
+      })
+    } catch {
+      throw new NetworkError()
+    }
 
     if (!response.ok) {
       if (response.status === 413) throw new Error('This file is too large to upload. Please choose a smaller photo.')
+      if (response.status >= 500) throw new ServerUnavailableError(response.status)
       throw new Error(`GraphQL request failed with status ${response.status}`)
     }
 

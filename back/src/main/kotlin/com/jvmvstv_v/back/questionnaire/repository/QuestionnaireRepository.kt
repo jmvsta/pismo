@@ -13,5 +13,6 @@ interface QuestionnaireRepository {
     fun findResponse(userId: UUID, questionnaireVersionId: Int): UserQuestionnaireResponse?
     fun saveResponse(userId: UUID, input: SaveQuestionnaireResponseInput): UserQuestionnaireResponse?
     fun submitResponse(id: UUID, userId: UUID): UserQuestionnaireResponse?
-    fun saveTemplate(kind: QuestionnaireKind, definition: String, baseVersion: Int): QuestionnaireVersion?
+    fun saveTemplate(kind: QuestionnaireKind, definition: String, baseVersion: Int, activate: Boolean): QuestionnaireVersion?
+    fun activateVersion(id: Int): QuestionnaireVersion?
 }

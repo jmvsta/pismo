@@ -95,6 +95,31 @@ const UI_TEXT = {
   loginNewHere: { EN: 'New here?', RU: 'Впервые здесь?', SRB: 'Novi/a si ovde?' },
   loginCreateAccount: { EN: 'Create an account', RU: 'Создать аккаунт', SRB: 'Napravi nalog' },
   loginFailed: { EN: 'Login failed.', RU: 'Не удалось войти.', SRB: 'Prijava nije uspela.' },
+  loginInvalidCredentials: {
+    EN: 'Incorrect email/username or password. Please try again.',
+    RU: 'Неверный email/имя пользователя или пароль. Попробуйте ещё раз.',
+    SRB: 'Pogrešan email/korisničko ime ili lozinka. Pokušaj ponovo.',
+  },
+  loginAccountSuspended: {
+    EN: 'This account has been suspended.',
+    RU: 'Этот аккаунт заблокирован.',
+    SRB: 'Ovaj nalog je suspendovan.',
+  },
+  loginAccountDeleted: {
+    EN: 'This account has been deleted.',
+    RU: 'Этот аккаунт удалён.',
+    SRB: 'Ovaj nalog je obrisan.',
+  },
+  errorNetwork: {
+    EN: 'Could not reach the server. Check your connection and try again.',
+    RU: 'Не удалось связаться с сервером. Проверьте подключение и попробуйте ещё раз.',
+    SRB: 'Server nije dostupan. Proveri vezu i pokušaj ponovo.',
+  },
+  errorServerUnavailable: {
+    EN: 'The server is temporarily unavailable. Please try again in a moment.',
+    RU: 'Сервер временно недоступен. Попробуйте чуть позже.',
+    SRB: 'Server je trenutno nedostupan. Pokušaj ponovo za trenutak.',
+  },
 
   registerStep01: { EN: '01 — Register', RU: '01 — Регистрация', SRB: '01 — Registracija' },
   registerStep02: { EN: '02 — Verify email', RU: '02 — Подтвердить email', SRB: '02 — Potvrdi email' },

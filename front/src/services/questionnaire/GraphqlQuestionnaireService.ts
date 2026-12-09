@@ -97,6 +97,14 @@ const SAVE_QUESTIONNAIRE_TEMPLATE_MUTATION = `
   }
 `
 
+const ACTIVATE_QUESTIONNAIRE_VERSION_MUTATION = `
+  mutation ActivateQuestionnaireVersion($id: ID!) {
+    activateQuestionnaireVersion(id: $id) {
+      ${QUESTIONNAIRE_VERSION_FIELDS}
+    }
+  }
+`
+
 export class GraphqlQuestionnaireService implements QuestionnaireService {
   private readonly client: GraphqlClient
 
@@ -173,5 +181,13 @@ export class GraphqlQuestionnaireService implements QuestionnaireService {
       { input: SaveQuestionnaireTemplateInput }
     >(SAVE_QUESTIONNAIRE_TEMPLATE_MUTATION, { input })
     return data.saveQuestionnaireTemplate
+  }
+
+  async activateQuestionnaireVersion(id: string): Promise<QuestionnaireVersion> {
+    const data = await this.client.request<
+      { activateQuestionnaireVersion: QuestionnaireVersion },
+      { id: string }
+    >(ACTIVATE_QUESTIONNAIRE_VERSION_MUTATION, { id })
+    return data.activateQuestionnaireVersion
   }
 }

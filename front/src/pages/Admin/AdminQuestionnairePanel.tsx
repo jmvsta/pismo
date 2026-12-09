@@ -14,8 +14,27 @@ const QUESTION_TYPES: QuestionnaireQuestionType[] = ['single', 'single_or_free',
 
 type PanelStatus = 'idle' | 'loading' | 'ready' | 'error'
 
+const KIND_USAGE: Record<QuestionnaireKind, string> = {
+  REGISTRATION: 'new users fill in during registration',
+  EXPERIENCE: 'users fill in for the experience questionnaire',
+}
+
 function emptyDefinition(): QuestionnaireDefinition {
   return { version: 1, sections: [], questions: [] }
+}
+
+function validateDefinition(definition: QuestionnaireDefinition): string | null {
+  const codes = definition.sections.map((section) => section.code.trim())
+  if (codes.some((code) => code === '')) return 'Every category needs a code.'
+  const duplicate = codes.find((code, i) => codes.indexOf(code) !== i)
+  if (duplicate) return `Category code "${duplicate}" is used more than once.`
+  const known = new Set(definition.sections.map((section) => section.code))
+  const orphan = definition.questions.find((question) => !known.has(question.section))
+  if (orphan) {
+    const name = orphan.key || `#${definition.questions.indexOf(orphan) + 1}`
+    return `Question ${name} has no category — pick one before saving.`
+  }
+  return null
 }
 
 function AdminQuestionnairePanel() {
@@ -24,8 +43,11 @@ function AdminQuestionnairePanel() {
   const [status, setStatus] = useState<PanelStatus>('idle')
   const [error, setError] = useState<string | null>(null)
   const [editing, setEditing] = useState<QuestionnaireDefinition | null>(null)
+  const [editingSourceVersion, setEditingSourceVersion] = useState<number | null>(null)
+  const [activateOnSave, setActivateOnSave] = useState(true)
   const [baseVersion, setBaseVersion] = useState(0)
   const [saving, setSaving] = useState(false)
+  const [activatingId, setActivatingId] = useState<string | null>(null)
 
   const loadVersions = (k: QuestionnaireKind) => {
     questionnaireService
@@ -41,14 +63,30 @@ function AdminQuestionnairePanel() {
       })
   }
 
-  const startEditing = (definition: QuestionnaireDefinition) => {
-    setBaseVersion(versions.reduce((latest, version) => Math.max(latest, version.version), 0))
-    setEditing(definition)
-  }
-
   const handleKindChange = (k: QuestionnaireKind) => {
     setEditing(null)
     setKind(k)
+  }
+
+  const startEditing = (definition: QuestionnaireDefinition, sourceVersion: number | null) => {
+    setBaseVersion(versions.reduce((latest, version) => Math.max(latest, version.version), 0))
+    setEditing(definition)
+    setError(null)
+    setEditingSourceVersion(sourceVersion)
+    setActivateOnSave(true)
+  }
+
+  const handleActivate = async (version: QuestionnaireVersion) => {
+    setActivatingId(version.id)
+    setError(null)
+    try {
+      await questionnaireService.activateQuestionnaireVersion(version.id)
+      loadVersions(kind)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to switch the active version.')
+    } finally {
+      setActivatingId(null)
+    }
   }
 
   useEffect(() => {
@@ -60,23 +98,44 @@ function AdminQuestionnairePanel() {
   }
 
   const updateSection = (index: number, patch: Partial<QuestionnaireSectionDef>) => {
-    setEditing(
-      (current) =>
-        current && {
-          ...current,
-          sections: current.sections.map((section, i) => (i === index ? { ...section, ...patch } : section)),
-        },
-    )
+    setEditing((current) => {
+      if (!current) return current
+      const oldCode = current.sections[index].code
+      const newCode = patch.code
+      // Carry questions along when a category code is renamed — but only if the old code
+      // identified this category alone, otherwise we'd move another category's questions too.
+      const renames =
+        newCode !== undefined &&
+        newCode !== oldCode &&
+        oldCode !== '' &&
+        current.sections.filter((section) => section.code === oldCode).length === 1
+      return {
+        ...current,
+        sections: current.sections.map((section, i) => (i === index ? { ...section, ...patch } : section)),
+        questions: renames
+          ? current.questions.map((question) =>
+              question.section === oldCode ? { ...question, section: newCode } : question,
+            )
+          : current.questions,
+      }
+    })
   }
 
   const removeSection = (index: number) => {
     setEditing((current) => {
       if (!current) return current
       const removed = current.sections[index]
+      const stillUsed = current.sections.some((section, i) => i !== index && section.code === removed.code)
       return {
         ...current,
         sections: current.sections.filter((_, i) => i !== index),
-        questions: current.questions.filter((question) => question.section !== removed.code),
+        // Unassign rather than delete: the admin picks a new category, and save validation
+        // blocks the template until they do.
+        questions: stillUsed
+          ? current.questions
+          : current.questions.map((question) =>
+              question.section === removed.code ? { ...question, section: '' } : question,
+            ),
       }
     })
   }
@@ -88,7 +147,13 @@ function AdminQuestionnairePanel() {
           ...current,
           questions: [
             ...current.questions,
-            { key: '', type: 'single', section: current.sections[0]?.code ?? '', text: '', options: [] },
+            {
+              key: '',
+              type: 'single',
+              section: current.sections.find((section) => section.code)?.code ?? '',
+              text: '',
+              options: [],
+            },
           ],
         },
     )
@@ -155,10 +220,20 @@ function AdminQuestionnairePanel() {
 
   const handleSave = async () => {
     if (!editing) return
+    const validationError = validateDefinition(editing)
+    if (validationError) {
+      setError(validationError)
+      return
+    }
     setSaving(true)
     setError(null)
     try {
-      await questionnaireService.saveQuestionnaireTemplate({ kind, definition: JSON.stringify(editing), baseVersion })
+      await questionnaireService.saveQuestionnaireTemplate({
+        kind,
+        definition: JSON.stringify(editing),
+        baseVersion,
+        activate: activateOnSave,
+      })
       setEditing(null)
       loadVersions(kind)
     } catch (err) {
@@ -179,15 +254,22 @@ function AdminQuestionnairePanel() {
             </label>
           ))}
         </div>
-        <button type="button" className="btn btn-secondary" onClick={() => startEditing(emptyDefinition())}>
+        <button type="button" className="btn btn-secondary" onClick={() => startEditing(emptyDefinition(), null)}>
           + New template
         </button>
       </div>
 
-      {error && <p className="text-muted admin-empty">{error}</p>}
+      {error && !editing && <p className="text-muted admin-empty">{error}</p>}
 
       {!editing && (status === 'idle' || status === 'loading') && (
         <p className="text-muted admin-empty">Loading versions…</p>
+      )}
+
+      {!editing && status === 'ready' && (
+        <p className="text-muted text-sm admin-questionnaire-hint">
+          The version marked <strong>In use</strong> is the one {KIND_USAGE[kind]}. Only one version can be in use at
+          a time — pick another with <strong>Use this version</strong>.
+        </p>
       )}
 
       {!editing && status === 'ready' && (
@@ -207,18 +289,30 @@ function AdminQuestionnairePanel() {
                   <td>v{version.version}</td>
                   <td>
                     <span className={version.isActive ? 'tag tag-accent' : 'tag tag-neutral'}>
-                      {version.isActive ? 'Active' : 'Archived'}
+                      {version.isActive ? 'In use' : 'Not in use'}
                     </span>
                   </td>
                   <td className="text-muted">{new Date(version.createdAt).toLocaleDateString()}</td>
-                  <td>
+                  <td className="admin-editor-row">
                     <button
                       type="button"
                       className="btn btn-secondary"
-                      onClick={() => startEditing(JSON.parse(version.definition) as QuestionnaireDefinition)}
+                      onClick={() =>
+                        startEditing(JSON.parse(version.definition) as QuestionnaireDefinition, version.version)
+                      }
                     >
                       Edit
                     </button>
+                    {!version.isActive && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={activatingId !== null}
+                        onClick={() => handleActivate(version)}
+                      >
+                        {activatingId === version.id ? 'Switching…' : 'Use this version'}
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -229,6 +323,11 @@ function AdminQuestionnairePanel() {
 
       {editing && (
         <div className="admin-questionnaire-editor">
+          <p className="text-muted text-sm">
+            {editingSourceVersion === null
+              ? 'New template from scratch.'
+              : `Editing a copy of v${editingSourceVersion}. Saving creates a new version; v${editingSourceVersion} stays unchanged.`}
+          </p>
           <h5>Categories</h5>
           {editing.sections.map((section, index) => (
             <div key={index} className="admin-editor-row">
@@ -268,11 +367,16 @@ function AdminQuestionnairePanel() {
                   value={question.section}
                   onChange={(e) => updateQuestion(qIndex, { section: e.target.value })}
                 >
-                  {editing.sections.map((section) => (
-                    <option key={section.code} value={section.code}>
-                      {section.code}
-                    </option>
-                  ))}
+                  <option value="" disabled>
+                    — category —
+                  </option>
+                  {editing.sections.map((section, sIndex) =>
+                    section.code ? (
+                      <option key={sIndex} value={section.code}>
+                        {section.code}
+                      </option>
+                    ) : null,
+                  )}
                 </select>
                 <select
                   className="input"
@@ -332,8 +436,20 @@ function AdminQuestionnairePanel() {
             + Question
           </button>
 
+          {error && <p className="text-muted">{error}</p>}
           <div className="admin-editor-actions">
-            <button type="button" className="btn btn-ghost" onClick={() => setEditing(null)}>
+            <label className="admin-activate-toggle">
+              <input type="checkbox" checked={activateOnSave} onChange={(e) => setActivateOnSave(e.target.checked)} />
+              Use this version right away
+            </label>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => {
+                setEditing(null)
+                setError(null)
+              }}
+            >
               Cancel
             </button>
             <button type="button" className="btn btn-primary" disabled={saving} onClick={handleSave}>

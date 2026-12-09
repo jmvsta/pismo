@@ -27,7 +27,7 @@ class QuestionnaireServiceImpl(
         questionnaireRepository.findVersionById(id)
 
     override fun allVersions(kind: QuestionnaireKind): List<QuestionnaireVersion> {
-        CurrentUser.requireAdmin()
+        CurrentUser.requireModerator()
         return questionnaireRepository.findAllVersions(kind)
     }
 
@@ -58,15 +58,22 @@ class QuestionnaireServiceImpl(
     }
 
     override fun saveTemplate(input: SaveQuestionnaireTemplateInput): QuestionnaireVersion {
-        CurrentUser.requireAdmin()
+        CurrentUser.requireModerator()
         val version = try {
-            questionnaireRepository.saveTemplate(input.kind, input.definition, input.baseVersion)
+            questionnaireRepository.saveTemplate(input.kind, input.definition, input.baseVersion, input.activate)
         } catch (ex: DuplicateKeyException) {
             null
         } ?: throw AuthException(
             "This questionnaire was changed by someone else since v${input.baseVersion}. Reload and edit the latest version.",
         )
-        logger.info("Admin {} saved a new {} questionnaire template (version {})", CurrentUser.id, input.kind, version.id)
+        logger.info("Moderator {} saved a new {} questionnaire template (version {})", CurrentUser.id, input.kind, version.id)
+        return version
+    }
+
+    override fun activateVersion(id: Int): QuestionnaireVersion {
+        CurrentUser.requireModerator()
+        val version = questionnaireRepository.activateVersion(id) ?: throw AuthException("Questionnaire version not found")
+        logger.info("Moderator {} activated {} questionnaire version {}", CurrentUser.id, version.kind, version.id)
         return version
     }
 }

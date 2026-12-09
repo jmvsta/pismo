@@ -3,8 +3,21 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useUserStore } from '../../store/userStore.ts'
 import { useLanguageStore } from '../../store/languageStore.ts'
 import { uiText } from '../../i18n/uiText.ts'
+import type { UiTextKey } from '../../i18n/uiText.ts'
+import { GraphqlRequestError, NetworkError, ServerUnavailableError } from '../../services/graphqlClient.ts'
 import LanguageSwitcher from '../../components/LanguageSwitcher/LanguageSwitcher.tsx'
 import '../Register/Register.css'
+
+function loginErrorTextKey(error: unknown): UiTextKey {
+  if (error instanceof GraphqlRequestError) {
+    if (error.message.includes('suspended')) return 'loginAccountSuspended'
+    if (error.message.includes('deleted')) return 'loginAccountDeleted'
+    return 'loginInvalidCredentials'
+  }
+  if (error instanceof NetworkError) return 'errorNetwork'
+  if (error instanceof ServerUnavailableError) return 'errorServerUnavailable'
+  return 'loginFailed'
+}
 
 function Login() {
   const navigate = useNavigate()
@@ -27,7 +40,7 @@ function Login() {
       await login({ email, password })
       navigate('/')
     } catch (err) {
-      setError(err instanceof Error ? err.message : uiText('loginFailed', language))
+      setError(uiText(loginErrorTextKey(err), language))
     } finally {
       setIsSubmitting(false)
     }
