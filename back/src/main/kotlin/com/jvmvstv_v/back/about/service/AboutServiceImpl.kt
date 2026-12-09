@@ -12,6 +12,7 @@ import com.jvmvstv_v.back.image.model.ImageOwnerType
 import com.jvmvstv_v.back.image.service.ImageService
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
 import java.util.UUID
 
 private const val PASTE_OFFSET = 3.0
@@ -26,26 +27,28 @@ private const val MAX_FONT_SIZE = 120.0
 private val FONT_FAMILIES = setOf("serif", "handwriting", "mono")
 
 @Service
+@Transactional
 class AboutServiceImpl(
     private val aboutRepository: AboutRepository,
     private val imageService: ImageService,
 ) : AboutService {
     private val logger = LoggerFactory.getLogger(AboutServiceImpl::class.java)
 
+    @Transactional(readOnly = true)
     override fun aboutPage(): AboutPage = aboutRepository.find()
 
     override fun addCanvas(): AboutPage {
-        CurrentUser.requireModerator()
+        requireModeratorAndLockPage()
         return aboutRepository.addCanvas(UUID.randomUUID())
     }
 
     override fun moveCanvas(id: UUID, direction: AboutPageMoveDirection): AboutPage {
-        CurrentUser.requireModerator()
+        requireModeratorAndLockPage()
         return aboutRepository.moveCanvas(id, direction)
     }
 
     override fun updateCanvasHeight(id: UUID, height: Double): AboutPage {
-        CurrentUser.requireModerator()
+        requireModeratorAndLockPage()
         if (height !in MIN_CANVAS_HEIGHT..MAX_CANVAS_HEIGHT) {
             throw AuthException("Canvas height must be between $MIN_CANVAS_HEIGHT and $MAX_CANVAS_HEIGHT")
         }
@@ -53,28 +56,28 @@ class AboutServiceImpl(
     }
 
     override fun updateCanvasRounded(id: UUID, rounded: Boolean): AboutPage {
-        CurrentUser.requireModerator()
+        requireModeratorAndLockPage()
         return aboutRepository.updateCanvasRounded(id, rounded)
     }
 
     override fun updateBlockRounded(id: UUID, rounded: Boolean): AboutPage {
-        CurrentUser.requireModerator()
+        requireModeratorAndLockPage()
         return aboutRepository.updateBlockRounded(id, rounded)
     }
 
     override fun updateCanvasBordered(id: UUID, bordered: Boolean): AboutPage {
-        CurrentUser.requireModerator()
+        requireModeratorAndLockPage()
         return aboutRepository.updateCanvasBordered(id, bordered)
     }
 
     override fun updateBlockHighlighted(id: UUID, highlighted: Boolean): AboutPage {
-        CurrentUser.requireModerator()
+        requireModeratorAndLockPage()
         requireBlockType(id, AboutPageBlockType.TEXT, "Only text blocks can be highlighted")
         return aboutRepository.updateBlockHighlighted(id, highlighted)
     }
 
     override fun updateBlockFont(id: UUID, fontSize: Double?, fontFamily: String?): AboutPage {
-        CurrentUser.requireModerator()
+        requireModeratorAndLockPage()
         requireBlockType(id, AboutPageBlockType.TEXT, "Only text blocks have a font")
         if (fontSize != null && fontSize !in MIN_FONT_SIZE..MAX_FONT_SIZE) {
             throw AuthException("Font size must be between $MIN_FONT_SIZE and $MAX_FONT_SIZE")
@@ -85,7 +88,7 @@ class AboutServiceImpl(
     }
 
     override fun updateBlockIcon(id: UUID, icon: String?): AboutPage {
-        CurrentUser.requireModerator()
+        requireModeratorAndLockPage()
         requireBlockType(id, AboutPageBlockType.BUTTON, "Only buttons can have an icon")
         val name = icon?.trim()?.takeIf { it.isNotEmpty() }
         if (name != null && !ICON_NAME_PATTERN.matches(name)) throw AuthException("Invalid icon name")
@@ -93,26 +96,26 @@ class AboutServiceImpl(
     }
 
     override fun updateCanvasBackground(id: UUID, mimeType: String, imageBase64: String): AboutPage {
-        CurrentUser.requireModerator()
+        requireModeratorAndLockPage()
         val image = imageService.store(ImageOwnerType.ABOUT_PAGE_PHOTO, id, mimeType, imageBase64)
         aboutRepository.setCanvasBackground(id, image.id)?.let { imageService.delete(it) }
         return aboutRepository.find()
     }
 
     override fun removeCanvasBackground(id: UUID): AboutPage {
-        CurrentUser.requireModerator()
+        requireModeratorAndLockPage()
         aboutRepository.setCanvasBackground(id, null)?.let { imageService.delete(it) }
         return aboutRepository.find()
     }
 
     override fun removeCanvas(id: UUID): AboutPage {
-        CurrentUser.requireModerator()
+        requireModeratorAndLockPage()
         aboutRepository.removeCanvas(id).forEach { imageService.delete(it) }
         return aboutRepository.find()
     }
 
     override fun addTextBlock(canvasId: UUID, text: String, x: Double, y: Double, width: Double, height: Double): AboutPage {
-        CurrentUser.requireModerator()
+        requireModeratorAndLockPage()
         requireValidLayout(x, y, width, height)
         return aboutRepository.addTextBlock(UUID.randomUUID(), canvasId, text, x, y, width, height)
     }
@@ -126,7 +129,7 @@ class AboutServiceImpl(
         width: Double,
         height: Double,
     ): AboutPage {
-        CurrentUser.requireModerator()
+        requireModeratorAndLockPage()
         requireValidLayout(x, y, width, height)
         val blockId = UUID.randomUUID()
         val image = imageService.store(ImageOwnerType.ABOUT_PAGE_PHOTO, blockId, mimeType, imageBase64)
@@ -142,7 +145,7 @@ class AboutServiceImpl(
         width: Double,
         height: Double,
     ): AboutPage {
-        CurrentUser.requireModerator()
+        requireModeratorAndLockPage()
         requireValidLayout(x, y, width, height)
         requireNonBlankLink(linkUrl)
         return aboutRepository.addButtonBlock(UUID.randomUUID(), canvasId, text, linkUrl, x, y, width, height)
@@ -156,14 +159,14 @@ class AboutServiceImpl(
         height: Double,
         slideIntervalSeconds: Double,
     ): AboutPage {
-        CurrentUser.requireModerator()
+        requireModeratorAndLockPage()
         requireValidLayout(x, y, width, height)
         requireValidSlideInterval(slideIntervalSeconds)
         return aboutRepository.addGalleryBlock(UUID.randomUUID(), canvasId, x, y, width, height, slideIntervalSeconds)
     }
 
     override fun addGalleryPhoto(blockId: UUID, mimeType: String, imageBase64: String): AboutPage {
-        CurrentUser.requireModerator()
+        requireModeratorAndLockPage()
         requireGalleryBlock(blockId)
         if (aboutRepository.countGalleryPhotos(blockId) >= MAX_GALLERY_PHOTOS) {
             throw AuthException("A gallery can hold at most $MAX_GALLERY_PHOTOS photos")
@@ -173,24 +176,21 @@ class AboutServiceImpl(
     }
 
     override fun removeGalleryPhoto(blockId: UUID, imageId: UUID): AboutPage {
-        CurrentUser.requireModerator()
+        requireModeratorAndLockPage()
         requireGalleryBlock(blockId)
         aboutRepository.removeGalleryPhoto(blockId, imageId)?.let { imageService.delete(it) }
         return aboutRepository.find()
     }
 
     override fun updateGalleryInterval(id: UUID, slideIntervalSeconds: Double): AboutPage {
-        CurrentUser.requireModerator()
+        requireModeratorAndLockPage()
         requireGalleryBlock(id)
         requireValidSlideInterval(slideIntervalSeconds)
         return aboutRepository.updateGalleryInterval(id, slideIntervalSeconds)
     }
 
-    // Pasting into the same canvas nudges the copy so it doesn't sit exactly on top of the original;
-    // into another canvas it keeps the original's position. Images are duplicated, not shared,
-    // so deleting the copy (or the original) never takes the other one's photos with it.
     override fun copyBlock(blockId: UUID, canvasId: UUID): AboutPage {
-        CurrentUser.requireModerator()
+        requireModeratorAndLockPage()
         val page = aboutRepository.find()
         val (sourceCanvasId, source) = page.canvases.firstNotNullOfOrNull { canvas ->
             canvas.blocks.firstOrNull { it.id == blockId }?.let { canvas.id to it }
@@ -204,48 +204,48 @@ class AboutServiceImpl(
 
         val imageId = source.imageId?.let { imageService.duplicate(it, newId) }
         val galleryImageIds = source.galleryImageIds.map { imageService.duplicate(it, newId) }
-        try {
-            val updated = aboutRepository.copyBlock(newId, canvasId, source, x, y, imageId, galleryImageIds)
-            logger.info("Block {} ({}) copied to canvas {} as {}", blockId, source.type, canvasId, newId)
-            return updated
-        } catch (ex: Exception) {
-            (listOfNotNull(imageId) + galleryImageIds).forEach { imageService.delete(it) }
-            throw ex
-        }
+        val updated = aboutRepository.copyBlock(newId, canvasId, source, x, y, imageId, galleryImageIds)
+        logger.info("Block {} ({}) copied to canvas {} as {}", blockId, source.type, canvasId, newId)
+        return updated
     }
 
     override fun updateBlockLayout(id: UUID, x: Double, y: Double, width: Double, height: Double): AboutPage {
-        CurrentUser.requireModerator()
+        requireModeratorAndLockPage()
         requireValidLayout(x, y, width, height)
         return aboutRepository.updateBlockLayout(id, x, y, width, height)
     }
 
     override fun updateBlockAlign(id: UUID, align: AboutPageBlockAlign): AboutPage {
-        CurrentUser.requireModerator()
+        requireModeratorAndLockPage()
         return aboutRepository.updateBlockAlign(id, align)
     }
 
     override fun updateBlockLayer(id: UUID, layer: Int): AboutPage {
-        CurrentUser.requireModerator()
+        requireModeratorAndLockPage()
         if (layer < 1) throw AuthException("Layer must be 1 or higher")
         return aboutRepository.updateBlockLayer(id, layer)
     }
 
     override fun updateBlockText(id: UUID, text: String, language: AboutPageLanguage): AboutPage {
-        CurrentUser.requireModerator()
+        requireModeratorAndLockPage()
         return aboutRepository.updateBlockText(id, text, language)
     }
 
     override fun updateBlockLink(id: UUID, linkUrl: String): AboutPage {
-        CurrentUser.requireModerator()
+        requireModeratorAndLockPage()
         requireNonBlankLink(linkUrl)
         return aboutRepository.updateBlockLink(id, linkUrl)
     }
 
     override fun removeBlock(id: UUID): AboutPage {
-        CurrentUser.requireModerator()
+        requireModeratorAndLockPage()
         aboutRepository.removeBlock(id).forEach { imageService.delete(it) }
         return aboutRepository.find()
+    }
+
+    private fun requireModeratorAndLockPage() {
+        CurrentUser.requireModerator()
+        aboutRepository.lockPage()
     }
 
     private fun requireGalleryBlock(id: UUID) =

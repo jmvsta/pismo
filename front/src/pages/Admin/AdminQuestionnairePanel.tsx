@@ -45,6 +45,7 @@ function AdminQuestionnairePanel() {
   const [editing, setEditing] = useState<QuestionnaireDefinition | null>(null)
   const [editingSourceVersion, setEditingSourceVersion] = useState<number | null>(null)
   const [activateOnSave, setActivateOnSave] = useState(true)
+  const [baseVersion, setBaseVersion] = useState(0)
   const [saving, setSaving] = useState(false)
   const [activatingId, setActivatingId] = useState<string | null>(null)
 
@@ -68,6 +69,7 @@ function AdminQuestionnairePanel() {
   }
 
   const startEditing = (definition: QuestionnaireDefinition, sourceVersion: number | null) => {
+    setBaseVersion(versions.reduce((latest, version) => Math.max(latest, version.version), 0))
     setEditing(definition)
     setError(null)
     setEditingSourceVersion(sourceVersion)
@@ -229,6 +231,7 @@ function AdminQuestionnairePanel() {
       await questionnaireService.saveQuestionnaireTemplate({
         kind,
         definition: JSON.stringify(editing),
+        baseVersion,
         activate: activateOnSave,
       })
       setEditing(null)

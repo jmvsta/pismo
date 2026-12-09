@@ -1,3 +1,20 @@
+/** The only image types the app accepts -- must match ALLOWED_MIME_TYPES in back's ImageServiceImpl. */
+export const ACCEPTED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'] as const
+
+/** For `<input type="file" accept={IMAGE_ACCEPT}>`. Only filters the picker -- users can still pick any file. */
+export const IMAGE_ACCEPT = ACCEPTED_IMAGE_TYPES.join(', ')
+
+export function isAcceptedImage(file: File): boolean {
+  return (ACCEPTED_IMAGE_TYPES as readonly string[]).includes(file.type)
+}
+
+export class UnsupportedImageError extends Error {
+  constructor(fileName: string) {
+    super(`"${fileName}" is not a supported image. Please choose a JPEG, PNG, GIF or WebP photo.`)
+    this.name = 'UnsupportedImageError'
+  }
+}
+
 export interface PreparedImage {
   mimeType: string
   imageBase64: string
@@ -8,10 +25,6 @@ interface PrepareImageOptions {
   maxSide: number
   quality?: number
 }
-
-// Small files are sent exactly as picked. Above this a phone photo is resized and re-encoded,
-// because the raw file plus base64's ~33% overhead can exceed the server's request-size limit.
-const SEND_AS_IS_BYTES = 1_000_000
 
 function readAsBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -28,13 +41,17 @@ async function asIs(file: File): Promise<PreparedImage> {
 
 /**
  * Turns a picked photo into something that uploads reliably: scaled so its longest side is at
- * most `maxSide`, with the phone's rotation (EXIF) applied, and re-encoded smaller. JPEGs stay
- * JPEG; PNG/WebP are re-encoded as WebP so transparency survives. GIFs (which may be animated)
- * and already-small files are left alone, and if the image can't be decoded in the browser the
- * original is sent unchanged so the server can accept or reject it as before.
+ * most `maxSide`, with the phone's rotation (EXIF) applied, and re-encoded. Every image is
+ * re-encoded, even small ones, because that is what drops its metadata -- phone photos carry
+ * EXIF with the GPS location they were taken at. JPEGs stay JPEG; PNG/WebP are re-encoded as
+ * WebP so transparency survives. GIFs (which may be animated) are left alone, and if the image
+ * can't be decoded in the browser the original is sent unchanged so the server can accept or
+ * reject it as before. Anything that isn't one of ACCEPTED_IMAGE_TYPES is refused up front
+ * with an UnsupportedImageError.
  */
 export async function prepareImageForUpload(file: File, { maxSide, quality = 0.85 }: PrepareImageOptions): Promise<PreparedImage> {
-  if (file.type === 'image/gif' || file.size <= SEND_AS_IS_BYTES) return asIs(file)
+  if (!isAcceptedImage(file)) throw new UnsupportedImageError(file.name)
+  if (file.type === 'image/gif') return asIs(file)
   try {
     const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
     const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height))
@@ -47,7 +64,9 @@ export async function prepareImageForUpload(file: File, { maxSide, quality = 0.8
     bitmap.close()
     const outputType = file.type === 'image/jpeg' ? 'image/jpeg' : 'image/webp'
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, outputType, quality))
-    if (!blob || (scale === 1 && blob.size >= file.size)) return asIs(file)
+    // No falling back to the original when the re-encode comes out bigger: that would send
+    // the EXIF (location) along with it.
+    if (!blob) return asIs(file)
     return { mimeType: blob.type, imageBase64: await readAsBase64(blob) }
   } catch {
     return asIs(file)

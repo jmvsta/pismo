@@ -28,6 +28,7 @@ const RESPONSE_FIELDS = `
   questionnaireVersion { ${QUESTIONNAIRE_VERSION_FIELDS} }
   answers
   submittedAt
+  revision
   createdAt
   updatedAt
 `

@@ -13,9 +13,6 @@ import org.springframework.web.server.ResponseStatusException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
-// A plain REST endpoint, not GraphQL: browsers request an <img src> directly,
-// and streaming bytes through a GraphQL query would mean base64-inflating
-// every image on every fetch instead of once, at upload time.
 @RestController
 @RequestMapping("/images")
 class ImageController(private val imageService: ImageService) {

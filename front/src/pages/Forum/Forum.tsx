@@ -154,15 +154,25 @@ function Forum() {
 
     const handleReplyDeleted = (postId: string, replyId: string) => {
         setPosts((prev) =>
-            prev.map((post) =>
-                post.id === postId
-                    ? {
-                          ...post,
-                          replies: post.replies.filter((reply) => reply.id !== replyId),
-                          replyCount: Math.max(0, post.replyCount - 1),
-                      }
-                    : post,
-            ),
+            prev.map((post) => {
+                if (post.id !== postId) return post
+                const removedIds = new Set([replyId])
+                let grew = true
+                while (grew) {
+                    grew = false
+                    for (const reply of post.replies) {
+                        if (reply.parentReplyId && removedIds.has(reply.parentReplyId) && !removedIds.has(reply.id)) {
+                            removedIds.add(reply.id)
+                            grew = true
+                        }
+                    }
+                }
+                return {
+                    ...post,
+                    replies: post.replies.filter((reply) => !removedIds.has(reply.id)),
+                    replyCount: Math.max(0, post.replyCount - removedIds.size),
+                }
+            }),
         )
     }
 

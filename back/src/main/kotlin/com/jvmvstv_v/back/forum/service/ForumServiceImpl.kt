@@ -17,6 +17,7 @@ import com.jvmvstv_v.back.image.model.ImageOwnerType
 import com.jvmvstv_v.back.image.service.ImageService
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
 import java.util.UUID
 
 @Service
@@ -33,6 +34,7 @@ class ForumServiceImpl(
 
     override fun post(id: UUID): ForumPost? = forumRepository.findPostById(id, CurrentUser.idOrNull)
 
+    @Transactional
     override fun createPost(input: CreateForumPostInput): ForumPost {
         val topic = forumRepository.findTopicById(input.topicId) ?: throw AuthException("Topic not found")
         if (!topic.active) throw AuthException("This topic is frozen and isn't accepting new posts")
@@ -46,6 +48,7 @@ class ForumServiceImpl(
         return created
     }
 
+    @Transactional
     override fun createReply(input: CreateForumReplyInput): ForumReply {
         val post = forumRepository.findPostById(input.postId) ?: throw AuthException("Post not found")
         if (!post.topic.active) throw AuthException("This topic is frozen and isn't accepting new replies")
@@ -59,6 +62,7 @@ class ForumServiceImpl(
         return created
     }
 
+    @Transactional
     override fun updatePost(id: UUID, input: UpdateForumPostInput): ForumPost {
         val post = forumRepository.findPostById(id) ?: throw AuthException("Post not found")
         if (post.author.id != CurrentUser.id && !CurrentUser.canModerate) {
@@ -80,6 +84,7 @@ class ForumServiceImpl(
         return updated
     }
 
+    @Transactional
     override fun updateReply(id: UUID, input: UpdateForumReplyInput): ForumReply {
         val reply = forumRepository.findReplyById(id) ?: throw AuthException("Reply not found")
         if (reply.author.id != CurrentUser.id && !CurrentUser.canModerate) {
@@ -101,6 +106,7 @@ class ForumServiceImpl(
         return updated
     }
 
+    @Transactional
     override fun deletePost(id: UUID) {
         val post = forumRepository.findPostById(id) ?: throw AuthException("Post not found")
         if (post.author.id != CurrentUser.id && !CurrentUser.canModerate) {
@@ -110,27 +116,25 @@ class ForumServiceImpl(
         logger.info("User {} deleted forum post {} (author {})", CurrentUser.id, id, post.author.id)
     }
 
+    @Transactional
     override fun deleteReply(id: UUID) {
         val reply = forumRepository.findReplyById(id) ?: throw AuthException("Reply not found")
         if (reply.author.id != CurrentUser.id && !CurrentUser.canModerate) {
             throw AuthException("You can only delete your own reply")
         }
-        if (forumRepository.hasReplyChildren(id)) {
-            throw AuthException("Cannot delete a reply that still has replies")
-        }
         forumRepository.deleteReply(id)
         logger.info("User {} deleted forum reply {} (author {})", CurrentUser.id, id, reply.author.id)
     }
 
+    @Transactional
     override fun thankPost(postId: UUID): ForumPost {
-        val post = forumRepository.findPostById(postId) ?: throw AuthException("Post not found")
-        if (post.author.id == CurrentUser.id) throw AuthException("You can't thank your own post")
+        forumRepository.findPostById(postId) ?: throw AuthException("Post not found")
         return forumRepository.thankPost(postId, CurrentUser.id)
     }
 
+    @Transactional
     override fun thankReply(replyId: UUID): ForumReply {
-        val reply = forumRepository.findReplyById(replyId) ?: throw AuthException("Reply not found")
-        if (reply.author.id == CurrentUser.id) throw AuthException("You can't thank your own reply")
+        forumRepository.findReplyById(replyId) ?: throw AuthException("Reply not found")
         return forumRepository.thankReply(replyId, CurrentUser.id)
     }
 

@@ -6,7 +6,13 @@ import java.util.UUID
 
 class AuthException(message: String) : RuntimeException(message)
 
-data class AuthenticatedPrincipal(val id: UUID, val email: String, val role: UserRole, val emailVerified: Boolean)
+data class AuthenticatedPrincipal(
+    val id: UUID,
+    val email: String,
+    val role: UserRole,
+    val emailVerified: Boolean,
+    val token: String? = null,
+)
 
 object CurrentUser {
     val id: UUID get() = idOrNull ?: throw AuthException("You must be logged in")
@@ -15,6 +21,8 @@ object CurrentUser {
         get() = principal()?.id
 
     val role: UserRole get() = principal()?.role ?: throw AuthException("You must be logged in")
+
+    val token: String? get() = principal()?.token
 
     val emailVerified: Boolean get() = principal()?.emailVerified ?: throw AuthException("You must be logged in")
 

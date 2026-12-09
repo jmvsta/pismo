@@ -1,6 +1,5 @@
 package com.jvmvstv_v.back.matching.repository
 
-import com.jvmvstv_v.back.common.CurrentUser
 import com.jvmvstv_v.back.matching.model.PenPalConnection
 import com.jvmvstv_v.back.matching.model.PenPalRequest
 import com.jvmvstv_v.back.matching.model.PenPalRequestSource
@@ -103,16 +102,17 @@ class JooqMatchingRepository(
         return findRequestById(id) ?: error("Pen pal request $id not found")
     }
 
-    override fun respondToRequest(id: UUID, accept: Boolean): PenPalRequest {
-        val request = findRequestById(id) ?: error("Pen pal request $id not found")
+    override fun respondToRequest(id: UUID, accept: Boolean): PenPalRequest? {
+        val request = findRequestById(id) ?: return null
         val newStatus = if (accept) PenPalRequestStatus.ACCEPTED else PenPalRequestStatus.DECLINED
-        dsl.transaction { config ->
+        val responded = dsl.transactionResult { config ->
             val tx = config.dsl()
-            tx.update(REQUESTS)
+            val changed = tx.update(REQUESTS)
                 .set(R_STATUS, newStatus.name)
                 .set(R_RESPONDED_AT, OffsetDateTime.now())
-                .where(R_ID.eq(id))
+                .where(R_ID.eq(id)).and(R_STATUS.eq(PenPalRequestStatus.PENDING.name))
                 .execute()
+            if (changed == 0) return@transactionResult false
             if (accept) {
                 val (userA, userB) = orderedPair(request.requester.id, request.addressee.id)
                 tx.insertInto(CONNECTIONS)
@@ -120,26 +120,32 @@ class JooqMatchingRepository(
                     .values(UUID.randomUUID(), userA, userB, id, OffsetDateTime.now())
                     .execute()
             }
+            true
         }
-        return findRequestById(id) ?: error("Pen pal request $id not found")
+        return if (responded) findRequestById(id) else null
     }
 
-    override fun cancelRequest(id: UUID): PenPalRequest {
-        dsl.update(REQUESTS)
+    override fun cancelRequest(id: UUID): PenPalRequest? {
+        val changed = dsl.update(REQUESTS)
             .set(R_STATUS, PenPalRequestStatus.CANCELLED.name)
             .set(R_RESPONDED_AT, OffsetDateTime.now())
-            .where(R_ID.eq(id))
+            .where(R_ID.eq(id)).and(R_STATUS.eq(PenPalRequestStatus.PENDING.name))
             .execute()
-        return findRequestById(id) ?: error("Pen pal request $id not found")
+        return if (changed > 0) findRequestById(id) else null
     }
 
-    override fun endConnection(id: UUID): PenPalConnection {
-        dsl.update(CONNECTIONS)
+    override fun endConnection(id: UUID, endedById: UUID): PenPalConnection? {
+        val changed = dsl.update(CONNECTIONS)
             .set(C_ENDED_AT, OffsetDateTime.now())
-            .set(C_ENDED_BY_ID, CurrentUser.id)
-            .where(C_ID.eq(id))
+            .set(C_ENDED_BY_ID, endedById)
+            .where(C_ID.eq(id)).and(C_ENDED_AT.isNull)
             .execute()
-        return findConnectionById(id) ?: error("Pen pal connection $id not found")
+        return if (changed > 0) findConnectionById(id) else null
+    }
+
+    override fun lockPair(userAId: UUID, userBId: UUID) {
+        val (a, b) = orderedPair(userAId, userBId)
+        dsl.fetch("select pg_advisory_xact_lock(hashtextextended(?, 0))", "pen-pal-pair:$a:$b")
     }
 
     override fun findSuggestedProfiles(userId: UUID, search: String?, limit: Int, offset: Int): List<SuggestedProfile> {
@@ -216,11 +222,6 @@ class JooqMatchingRepository(
         )
     }
 
-    // pen_pal_connections' user_a_id < user_b_id check constraint is enforced by Postgres'
-    // unsigned byte-wise uuid comparison -- java.util.UUID#compareTo is a SIGNED comparison of
-    // the high/low 64 bits instead, which disagrees with Postgres for any pair straddling the
-    // 0x8 boundary in the first hex digit. Comparing the canonical string form sidesteps that:
-    // hex-digit ASCII ordering matches byte value ordering, so it always matches Postgres.
     private fun orderedPair(a: UUID, b: UUID): Pair<UUID, UUID> =
         if (a.toString() < b.toString()) a to b else b to a
 

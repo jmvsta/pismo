@@ -22,6 +22,7 @@ export interface UserQuestionnaireResponse {
   questionnaireVersion: QuestionnaireVersion
   answers: string
   submittedAt: string | null
+  revision: number
   createdAt: string
   updatedAt: string
 }
@@ -29,10 +30,12 @@ export interface UserQuestionnaireResponse {
 export interface SaveQuestionnaireResponseInput {
   questionnaireVersionId: string
   answers: string
+  expectedRevision: number | null
 }
 
 export interface SaveQuestionnaireTemplateInput {
   kind: QuestionnaireKind
   definition: string
+  baseVersion: number
   activate: boolean
 }

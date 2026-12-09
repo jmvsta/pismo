@@ -6,9 +6,6 @@ import org.springframework.web.socket.WebSocketSession
 import org.springframework.web.socket.handler.TextWebSocketHandler
 import java.util.UUID
 
-// Push-only channel: the client never sends anything meaningful over this socket (queries/
-// mutations still go through the regular GraphQL HTTP endpoint), so incoming text frames are
-// ignored rather than handled.
 @Component
 class NotificationWebSocketHandler(
     private val registry: NotificationSocketRegistry,

@@ -9,7 +9,11 @@ import LanguageSwitcher from '../../components/LanguageSwitcher/LanguageSwitcher
 import '../Register/Register.css'
 
 function loginErrorTextKey(error: unknown): UiTextKey {
-  if (error instanceof GraphqlRequestError) return 'loginInvalidCredentials'
+  if (error instanceof GraphqlRequestError) {
+    if (error.message.includes('suspended')) return 'loginAccountSuspended'
+    if (error.message.includes('deleted')) return 'loginAccountDeleted'
+    return 'loginInvalidCredentials'
+  }
   if (error instanceof NetworkError) return 'errorNetwork'
   if (error instanceof ServerUnavailableError) return 'errorServerUnavailable'
   return 'loginFailed'

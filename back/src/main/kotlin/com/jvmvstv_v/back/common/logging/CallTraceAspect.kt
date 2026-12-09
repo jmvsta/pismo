@@ -12,13 +12,6 @@ import java.util.concurrent.ConcurrentHashMap
 
 private const val SLOW_CALL_MS = 1000L
 
-// Traces every service and repository call, so a request can be followed down through the
-// layers without sprinkling log statements everywhere. Each call is one line (DEBUG) with its
-// duration. Only ids, numbers, booleans and enums are printed as arguments; strings are shown
-// as their length and everything else as its type, since arguments can hold passwords, tokens,
-// message text and base64 images. A call that fails is reported once, where it first failed
-// (not again by every layer it propagates through); the full stack trace is logged separately
-// by Spring GraphQL together with the executionId the client sees.
 @Aspect
 @Component
 class CallTraceAspect {

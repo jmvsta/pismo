@@ -100,6 +100,16 @@ const UI_TEXT = {
     RU: 'Неверный email/имя пользователя или пароль. Попробуйте ещё раз.',
     SRB: 'Pogrešan email/korisničko ime ili lozinka. Pokušaj ponovo.',
   },
+  loginAccountSuspended: {
+    EN: 'This account has been suspended.',
+    RU: 'Этот аккаунт заблокирован.',
+    SRB: 'Ovaj nalog je suspendovan.',
+  },
+  loginAccountDeleted: {
+    EN: 'This account has been deleted.',
+    RU: 'Этот аккаунт удалён.',
+    SRB: 'Ovaj nalog je obrisan.',
+  },
   errorNetwork: {
     EN: 'Could not reach the server. Check your connection and try again.',
     RU: 'Не удалось связаться с сервером. Проверьте подключение и попробуйте ещё раз.',
@@ -141,6 +151,11 @@ const UI_TEXT = {
   registerAlreadyMember: { EN: 'Already a member?', RU: 'Уже есть аккаунт?', SRB: 'Već imaš nalog?' },
   registerSignIn: { EN: 'Sign in', RU: 'Войти', SRB: 'Prijavi se' },
   registerFailed: { EN: 'Registration failed.', RU: 'Не удалось зарегистрироваться.', SRB: 'Registracija nije uspela.' },
+  unsupportedImage: {
+    EN: 'Please choose a JPEG, PNG, GIF or WebP photo.',
+    RU: 'Выберите фото в формате JPEG, PNG, GIF или WebP.',
+    SRB: 'Izaberite fotografiju u formatu JPEG, PNG, GIF ili WebP.',
+  },
 } as const
 
 export type UiTextKey = keyof typeof UI_TEXT

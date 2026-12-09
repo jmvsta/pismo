@@ -75,6 +75,10 @@ class JooqAddressRepository(
     override fun delete(id: UUID): Boolean =
         dsl.update(ADDRESSES).set(A_DELETED_AT, OffsetDateTime.now()).where(A_ID.eq(id)).execute() > 0
 
+    override fun lockAddressesOf(userId: UUID) {
+        dsl.fetch("select id from users where id = ? for update", userId)
+    }
+
     private fun clearPrimary(userId: UUID) {
         dsl.update(ADDRESSES).set(A_IS_PRIMARY, false)
             .where(A_USER_ID.eq(userId)).and(A_IS_PRIMARY.isTrue)
