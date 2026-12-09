@@ -1,5 +1,6 @@
 package com.jvmvstv_v.back.questionnaire.service
 
+import com.jvmvstv_v.back.common.AuthException
 import com.jvmvstv_v.back.common.CurrentUser
 import com.jvmvstv_v.back.questionnaire.model.QuestionnaireKind
 import com.jvmvstv_v.back.questionnaire.model.QuestionnaireVersion
@@ -24,7 +25,7 @@ class QuestionnaireServiceImpl(
         questionnaireRepository.findVersionById(id)
 
     override fun allVersions(kind: QuestionnaireKind): List<QuestionnaireVersion> {
-        CurrentUser.requireAdmin()
+        CurrentUser.requireModerator()
         return questionnaireRepository.findAllVersions(kind)
     }
 
@@ -47,9 +48,16 @@ class QuestionnaireServiceImpl(
     }
 
     override fun saveTemplate(input: SaveQuestionnaireTemplateInput): QuestionnaireVersion {
-        CurrentUser.requireAdmin()
-        val version = questionnaireRepository.saveTemplate(input.kind, input.definition)
-        logger.info("Admin {} saved a new {} questionnaire template (version {})", CurrentUser.id, input.kind, version.id)
+        CurrentUser.requireModerator()
+        val version = questionnaireRepository.saveTemplate(input.kind, input.definition, input.activate)
+        logger.info("Moderator {} saved a new {} questionnaire template (version {})", CurrentUser.id, input.kind, version.id)
+        return version
+    }
+
+    override fun activateVersion(id: Int): QuestionnaireVersion {
+        CurrentUser.requireModerator()
+        val version = questionnaireRepository.activateVersion(id) ?: throw AuthException("Questionnaire version not found")
+        logger.info("Moderator {} activated {} questionnaire version {}", CurrentUser.id, version.kind, version.id)
         return version
     }
 }

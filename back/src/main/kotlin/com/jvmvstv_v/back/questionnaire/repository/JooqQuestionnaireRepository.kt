@@ -74,21 +74,36 @@ class JooqQuestionnaireRepository(
         return findResponse(userId, input.questionnaireVersionId) ?: error("Questionnaire response not found")
     }
 
-    override fun saveTemplate(kind: QuestionnaireKind, definition: String): QuestionnaireVersion =
+    override fun saveTemplate(kind: QuestionnaireKind, definition: String, activate: Boolean): QuestionnaireVersion =
         dsl.transactionResult { config ->
             val tx = config.dsl()
             val kindValue = kind.name.lowercase()
             val nextVersion = (tx.select(DSL.max(V_VERSION)).from(VERSIONS).where(V_KIND.eq(kindValue)).fetchOne(0, Int::class.java) ?: 0) + 1
-            tx.update(VERSIONS).set(V_IS_ACTIVE, false).where(V_KIND.eq(kindValue)).and(V_IS_ACTIVE.isTrue).execute()
+            if (activate) {
+                tx.update(VERSIONS).set(V_IS_ACTIVE, false).where(V_KIND.eq(kindValue)).and(V_IS_ACTIVE.isTrue).execute()
+            }
             val id = tx.insertInto(VERSIONS)
                 .columns(V_KIND, V_VERSION, V_DEFINITION, V_IS_ACTIVE)
-                .values(kindValue, nextVersion, JSONB.valueOf(definition), true)
+                .values(kindValue, nextVersion, JSONB.valueOf(definition), activate)
                 .returning(V_ID)
                 .fetchOne(V_ID)!!
             tx.select(V_ID, V_KIND, V_VERSION, V_DEFINITION, V_IS_ACTIVE, V_CREATED_AT)
                 .from(VERSIONS)
                 .where(V_ID.eq(id))
                 .fetchOne { toVersion(it) }!!
+        }
+
+    override fun activateVersion(id: Int): QuestionnaireVersion? =
+        dsl.transactionResult { config ->
+            val tx = config.dsl()
+            val kindValue = tx.select(V_KIND).from(VERSIONS).where(V_ID.eq(id)).fetchOne(V_KIND)
+                ?: return@transactionResult null
+            tx.update(VERSIONS).set(V_IS_ACTIVE, false).where(V_KIND.eq(kindValue)).and(V_IS_ACTIVE.isTrue).execute()
+            tx.update(VERSIONS).set(V_IS_ACTIVE, true).where(V_ID.eq(id)).execute()
+            tx.select(V_ID, V_KIND, V_VERSION, V_DEFINITION, V_IS_ACTIVE, V_CREATED_AT)
+                .from(VERSIONS)
+                .where(V_ID.eq(id))
+                .fetchOne { toVersion(it) }
         }
 
     override fun submitResponse(id: UUID): UserQuestionnaireResponse {

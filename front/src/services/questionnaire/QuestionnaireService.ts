@@ -15,4 +15,5 @@ export interface QuestionnaireService {
   saveQuestionnaireResponse(input: SaveQuestionnaireResponseInput): Promise<UserQuestionnaireResponse>
   submitQuestionnaireResponse(id: string): Promise<UserQuestionnaireResponse>
   saveQuestionnaireTemplate(input: SaveQuestionnaireTemplateInput): Promise<QuestionnaireVersion>
+  activateQuestionnaireVersion(id: string): Promise<QuestionnaireVersion>
 }

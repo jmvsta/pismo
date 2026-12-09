@@ -59,4 +59,4 @@ class UserResolver(private val userService: UserService) {
     @MutationMapping
     fun setUserRole(@Argument userId: UUID, @Argument role: UserRole): User =
         userService.setUserRole(userId, role)
-}
+    }

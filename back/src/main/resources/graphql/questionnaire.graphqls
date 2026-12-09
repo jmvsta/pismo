@@ -10,6 +10,7 @@ extend type Mutation {
     saveQuestionnaireResponse(input: SaveQuestionnaireResponseInput!): UserQuestionnaireResponse!
     submitQuestionnaireResponse(id: ID!): UserQuestionnaireResponse!
     saveQuestionnaireTemplate(input: SaveQuestionnaireTemplateInput!): QuestionnaireVersion!
+    activateQuestionnaireVersion(id: ID!): QuestionnaireVersion!
 }
 
 """Definition is the JSON document described in questionnaire_versions.definition: {version, sections, questions}."""
@@ -46,4 +47,5 @@ input SaveQuestionnaireResponseInput {
 input SaveQuestionnaireTemplateInput {
     kind: QuestionnaireKind!
     definition: String!
+    activate: Boolean = true
 }

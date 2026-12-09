@@ -34,4 +34,5 @@ export interface SaveQuestionnaireResponseInput {
 export interface SaveQuestionnaireTemplateInput {
   kind: QuestionnaireKind
   definition: string
+  activate: boolean
 }

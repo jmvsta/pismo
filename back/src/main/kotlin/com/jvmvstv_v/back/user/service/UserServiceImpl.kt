@@ -180,14 +180,15 @@ class UserServiceImpl(
     }
 
     override fun listUsers(): List<User> {
-        CurrentUser.requireAdmin()
+        CurrentUser.requireModerator()
         return userRepository.findAll()
     }
 
     override fun setUserStatus(userId: UUID, status: UserStatus): User {
-        CurrentUser.requireAdmin()
+        CurrentUser.requireModerator()
+        if (CurrentUser.role != UserRole.ADMIN) requireRegularUser(userId)
         val updated = userRepository.setStatus(userId, status)
-        logger.info("Admin {} set status of user {} to {}", CurrentUser.id, userId, status)
+        logger.info("User {} set status of user {} to {}", CurrentUser.id, userId, status)
         return updated
     }
 
@@ -196,6 +197,11 @@ class UserServiceImpl(
         val updated = userRepository.setRole(userId, role)
         logger.info("Admin {} set role of user {} to {}", CurrentUser.id, userId, role)
         return updated
+    }
+
+    private fun requireRegularUser(userId: UUID) {
+        val user = userRepository.findById(userId) ?: throw AuthException("User not found")
+        if (user.role != UserRole.USER) throw AuthException("Moderators can only manage regular users")
     }
 
     private fun issueVerificationCode(userId: UUID, email: String) {

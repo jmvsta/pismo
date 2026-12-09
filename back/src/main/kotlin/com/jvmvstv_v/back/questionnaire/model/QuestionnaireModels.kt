@@ -32,4 +32,5 @@ data class SaveQuestionnaireResponseInput(
 data class SaveQuestionnaireTemplateInput(
     val kind: QuestionnaireKind,
     val definition: String,
+    val activate: Boolean = true,
 )

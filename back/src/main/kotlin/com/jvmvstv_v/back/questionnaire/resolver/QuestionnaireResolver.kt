@@ -45,4 +45,8 @@ class QuestionnaireResolver(private val questionnaireService: QuestionnaireServi
     @MutationMapping
     fun saveQuestionnaireTemplate(@Argument input: SaveQuestionnaireTemplateInput): QuestionnaireVersion =
         questionnaireService.saveTemplate(input)
+
+    @MutationMapping
+    fun activateQuestionnaireVersion(@Argument id: Int): QuestionnaireVersion =
+        questionnaireService.activateVersion(id)
 }

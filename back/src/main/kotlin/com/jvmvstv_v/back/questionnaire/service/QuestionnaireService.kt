@@ -16,4 +16,5 @@ interface QuestionnaireService {
     fun saveResponse(input: SaveQuestionnaireResponseInput): UserQuestionnaireResponse
     fun submitResponse(id: UUID): UserQuestionnaireResponse
     fun saveTemplate(input: SaveQuestionnaireTemplateInput): QuestionnaireVersion
+    fun activateVersion(id: Int): QuestionnaireVersion
 }

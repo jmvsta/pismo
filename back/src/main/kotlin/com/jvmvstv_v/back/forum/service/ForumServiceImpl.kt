@@ -142,16 +142,16 @@ class ForumServiceImpl(
     }
 
     override fun setTopicActive(topicId: Int, active: Boolean): ForumTopic {
-        CurrentUser.requireAdmin()
+        CurrentUser.requireModerator()
         val updated = forumRepository.setTopicActive(topicId, active)
-        logger.info("Admin {} {} forum topic {}", CurrentUser.id, if (active) "unfroze" else "froze", topicId)
+        logger.info("Moderator {} {} forum topic {}", CurrentUser.id, if (active) "unfroze" else "froze", topicId)
         return updated
     }
 
     override fun deleteTopic(topicId: Int) {
-        CurrentUser.requireAdmin()
+        CurrentUser.requireModerator()
         if (forumRepository.hasPosts(topicId)) throw AuthException("Cannot remove a topic that still has posts")
         forumRepository.deleteTopic(topicId)
-        logger.info("Admin {} deleted forum topic {}", CurrentUser.id, topicId)
+        logger.info("Moderator {} deleted forum topic {}", CurrentUser.id, topicId)
     }
 }
